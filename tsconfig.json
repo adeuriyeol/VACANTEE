@@ -18,11 +18,15 @@
     "jsx": "react-jsx",
     "paths": {
       "@/*": [
-        "./*"
+        "./Discrete-Structures_PROJECT-main/*"
       ]
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist"]
+  "exclude": [
+    "dist",
+    "Discrete-Structures_PROJECT-main/**/bin",
+    "Discrete-Structures_PROJECT-main/**/obj"
+  ]
 }

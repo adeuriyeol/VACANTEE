@@ -1,46 +1,5 @@
-export interface DepartmentInfo {
-  code: string;
-  name: string;
-  shortName: string;
-  durationMins: number;
-  prepInstruction: string;
-}
-
-export interface ClinicSlot {
-  slotId: string;
-  deptCode: string;
-  deptName: string;
-  doctorName: string;
-  dayIndex?: number;
-  startMins: number;
-  durationMins: number;
-  timeLabel: string;
-  session: 'Morning OPD' | 'Afternoon OPD';
-}
-
-export interface Engine1Result {
-  status: 'SUCCESS' | 'ERROR';
-  errorMessage: string | null;
-  fcpCalculation: string;
-  fcpTotal: number;
-  permutationCalculation: string;
-  permutationTotal: number;
-  combinationCalculation: string;
-  combinationTotal: number;
-  eligibleSlotCount: number;
-  validCount: number;
-  validSchedules: ClinicSlot[][];
-  elapsedMs: number;
-}
-
-export interface ScheduleStep {
-  stepNumber: number;
-  slot: ClinicSlot;
-  deptName: string;
-  timeRange: string;
-  stepWaitMins: number;
-  cumulativeWaitMins: number;
-}
+import type { Engine1Result } from './Engine1Result.ts';
+import type { ScheduleStep } from './ScheduleStep.ts';
 
 export interface EvaluatedScheduleSummary {
   rank: number;
@@ -88,5 +47,6 @@ export interface TestCaseRun {
   expectedSummary: string;
   engine1: Engine1Result;
   engine2: Engine2Result;
+  elapsedMs?: number;
   passed: boolean;
 }

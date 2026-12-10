@@ -26,7 +26,9 @@ export const QueueView: React.FC<QueueViewProps> = ({
   onOpenBooking,
 }) => {
   const [showEngineTests, setShowEngineTests] = useState<boolean>(false);
+  const [testViewMode, setTestViewMode] = useState<'cards' | 'console'>('cards');
   const [testResults, setTestResults] = useState<TestCaseRun[]>([]);
+  const [plainTextReport, setPlainTextReport] = useState<string>('');
   const [loadingTests, setLoadingTests] = useState<boolean>(false);
 
   const nextConfirmed =
@@ -46,6 +48,7 @@ export const QueueView: React.FC<QueueViewProps> = ({
       if (res.ok) {
         const data = await res.json();
         setTestResults(data.results ?? []);
+        setPlainTextReport(data.plainTextReport ?? '');
       }
     } finally {
       setLoadingTests(false);
@@ -197,53 +200,85 @@ export const QueueView: React.FC<QueueViewProps> = ({
                   Demonstrating FCP, Permutations &amp; Combinations, Recursive Definitions &amp; Structural Induction, and Mathematical Induction
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void loadTests()}
-                disabled={loadingTests}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white/80 hover:bg-white border border-slate-200 rounded-xl transition-colors cursor-pointer"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${loadingTests ? 'animate-spin' : ''}`}
-                />
-                <span>Re-run Tests</span>
-              </button>
-            </div>
-
-            <div className="divide-y divide-slate-200/50">
-              {testResults.map((tc) => (
-                <div
-                  key={tc.id}
-                  className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        {tc.passed ? 'PASS' : 'FAIL'}
-                      </span>
-                      <span className="text-xs font-bold text-slate-900">
-                        {tc.id}
-                      </span>
-                      <span className="text-xs font-semibold text-slate-700">
-                        {tc.name}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500">
-                      {tc.engine1.status === 'ERROR'
-                        ? `Guard: ${tc.engine1.errorMessage}`
-                        : `${tc.engine1.fcpCalculation} | ${tc.engine1.permutationCalculation} | ${tc.engine1.combinationCalculation}`}
-                    </p>
-                  </div>
-
-                  {tc.engine2.status === 'SUCCESS' && (
-                    <div className="text-xs font-semibold text-blue-700 shrink-0 tabular-nums">
-                      Wait W_r = {tc.engine2.totalWaitMins} mins
-                    </div>
-                  )}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex p-0.5 bg-slate-100 rounded-xl text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setTestViewMode('cards')}
+                    className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                      testViewMode === 'cards'
+                        ? 'bg-white text-[#0A7AFF] shadow-2xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Test Cases
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTestViewMode('console')}
+                    className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                      testViewMode === 'console'
+                        ? 'bg-white text-[#0A7AFF] shadow-2xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    /Home/Test Output
+                  </button>
                 </div>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => void loadTests()}
+                  disabled={loadingTests}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-white/80 hover:bg-white border border-slate-200 rounded-xl transition-colors cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${loadingTests ? 'animate-spin' : ''}`}
+                  />
+                  <span>Re-run Tests</span>
+                </button>
+              </div>
             </div>
+
+            {testViewMode === 'console' ? (
+              <div className="p-6 bg-slate-950 text-slate-100 font-mono text-xs leading-relaxed overflow-x-auto whitespace-pre">
+                {plainTextReport || 'Running HomeController.Test()...'}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200/50">
+                {testResults.map((tc) => (
+                  <div
+                    key={tc.id}
+                    className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          {tc.passed ? 'PASS' : 'FAIL'}
+                        </span>
+                        <span className="text-xs font-bold text-slate-900">
+                          {tc.id}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-700">
+                          {tc.name}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        {tc.engine1.status === 'ERROR'
+                          ? `Guard: ${tc.engine1.errorMessage}`
+                          : `${tc.engine1.fcpCalculation} | ${tc.engine1.permutationCalculation} | ${tc.engine1.combinationCalculation}`}
+                      </p>
+                    </div>
+
+                    {tc.engine2.status === 'SUCCESS' && (
+                      <div className="text-xs font-semibold text-blue-700 shrink-0 tabular-nums">
+                        Wait W_r = {tc.engine2.totalWaitMins} mins
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="px-6 py-3 bg-white/40 border-t border-slate-200/60 flex items-center justify-between text-xs text-slate-500">
               <span>Want to schedule with the DS2 optimizer?</span>

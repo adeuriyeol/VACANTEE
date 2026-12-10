@@ -1,0 +1,15 @@
+export {
+  CLINIC_DOCTORS,
+  ClinicMockData,
+  DEPARTMENTS,
+  formatMinutesTo12Hour,
+  formatTimeRange,
+  getBaselineOpenSlots,
+  getDepartmentNames,
+  getDepartments,
+  getDurations,
+  getOpenSlots,
+  minutesToTimeInput,
+  parseTimeInputToMinutes,
+  type ClinicDoctorInfo,
+} from '../data/clinicMockData.ts';

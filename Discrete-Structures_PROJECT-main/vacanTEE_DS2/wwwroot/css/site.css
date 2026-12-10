@@ -1,0 +1,34 @@
+html {
+  font-size: 14px;
+  position: relative;
+  min-height: 100%;
+}
+
+@media (min-width: 768px) {
+  html {
+    font-size: 16px;
+  }
+}
+
+.btn:focus,
+.btn:active:focus,
+.btn-link.nav-link:focus,
+.form-control:focus,
+.form-check-input:focus {
+  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+}
+
+.navbar-light .navbar-brand:focus-visible,
+.navbar-light .navbar-nav .nav-link:focus-visible {
+  outline: 2px solid #212529;
+  outline-offset: 2px;
+  border-radius: 2px;
+  box-shadow: none;
+}
+
+/* vacanTEE ASP.NET wwwroot + Apple Liquid Glass bridge tokens */
+:root {
+  --vacantee-accent: #0a7aff;
+  --vacantee-bg-start: #f5f9ff;
+  --vacantee-bg-end: #ecf2fc;
+}

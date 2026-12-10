@@ -3,15 +3,15 @@ import {
   formatTimeRange,
   getDepartmentNames,
   getDurations,
-} from './clinicMockData.ts';
+} from '../Data/ClinicMockData.ts';
+import type { ClinicSlot } from '../Models/ClinicSlot.ts';
+import type { Engine1Result } from '../Models/Engine1Result.ts';
 import type {
-  ClinicSlot,
-  Engine1Result,
   Engine2Result,
   EvaluatedScheduleSummary,
-  ScheduleStep,
   StructuralInductionProof,
-} from './types.ts';
+} from '../Models/Engine2Result.ts';
+import type { ScheduleStep } from '../Models/ScheduleStep.ts';
 
 interface Evaluation {
   totalWait: number;
@@ -20,6 +20,10 @@ interface Evaluation {
   trace: string[];
 }
 
+/**
+ * Engine 2: Recursive Wait-Time and Schedule Optimization Engine.
+ * Ported from vacanTEE_DS2/Engines/QueueRecurrenceEngine.cs.
+ */
 export class QueueRecurrenceEngine {
   public computeRecursiveWait(
     sequence: ClinicSlot[],
@@ -49,12 +53,10 @@ export class QueueRecurrenceEngine {
     let formula: string;
 
     if (kIndex === 0) {
-      // BASE CASE: W_1 = max(0, Start_1 - T_arrival)
       stepWait = Math.max(0, current.startMins - arrivalMins);
       wait = stepWait;
       formula = `Step 1 (${current.deptCode}): W_1 = max(0, ${current.startMins} - ${arrivalMins}) = ${wait} mins`;
     } else {
-      // RECURSIVE STEP: first solve W_(k-1), then add this step's idle gap
       const previousWait = this.computeRecursiveWait(
         sequence,
         kIndex - 1,

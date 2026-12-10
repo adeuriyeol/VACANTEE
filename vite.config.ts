@@ -20,17 +20,30 @@ export default defineConfig(() => {
             return;
           }
           const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
+          const srcAssets = path.resolve(
+            __dirname,
+            'Discrete-Structures_PROJECT-main/src/assets',
+          );
+          const distAssets = path.resolve(
+            distDir,
+            'Discrete-Structures_PROJECT-main/src/assets',
+          );
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const wwwrootDir = path.resolve(
+            __dirname,
+            'Discrete-Structures_PROJECT-main/vacanTEE_DS2/wwwroot',
+          );
+          if (fs.existsSync(distDir) && fs.existsSync(wwwrootDir)) {
+            fs.cpSync(wwwrootDir, distDir, {recursive: true, force: true});
           }
         },
       },
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(__dirname, 'Discrete-Structures_PROJECT-main'),
       },
     },
     server: {

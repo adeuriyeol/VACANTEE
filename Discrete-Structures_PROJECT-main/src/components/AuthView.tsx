@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { CLINIC_DOCTORS } from '../engine/clinicMockData';
 import type { AuthUser, RegisteredPatientAccount } from '../data/appointmentsData';
+import { PrivacyModal } from './PrivacyModal';
 
 interface AuthViewProps {
   onAuthenticate: (user: AuthUser, remember: boolean) => void;
@@ -69,6 +70,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [offerCreateAccount, setOfferCreateAccount] = useState<boolean>(false);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [privacyOpen, setPrivacyOpen] = useState<boolean>(false);
 
   const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -577,9 +579,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
               <div className="text-center text-xs text-slate-400 flex items-center justify-center gap-3">
                 <button
                   type="button"
-                  onClick={() =>
-                    setInfoMsg('Privacy Policy: Session data stays locally in your browser.')
-                  }
+                  onClick={() => setPrivacyOpen(true)}
                   className="hover:text-slate-600 cursor-pointer"
                 >
                   Privacy policy
@@ -760,6 +760,11 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <PrivacyModal
+        isOpen={privacyOpen}
+        onClose={() => setPrivacyOpen(false)}
+      />
     </div>
   );
 };

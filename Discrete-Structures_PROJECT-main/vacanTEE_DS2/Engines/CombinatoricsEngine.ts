@@ -1,5 +1,10 @@
-import type { ClinicSlot, Engine1Result } from './types.ts';
+import type { ClinicSlot } from '../Models/ClinicSlot.ts';
+import type { Engine1Result } from '../Models/Engine1Result.ts';
 
+/**
+ * Engine 1: Combinatorics Engine (FCP, Permutations P(n, r), Combinations C(n, r)).
+ * Ported from vacanTEE_DS2/Engines/CombinatoricsEngine.cs.
+ */
 export class CombinatoricsEngine {
   public countFcp(
     slots: ClinicSlot[],
@@ -23,7 +28,10 @@ export class CombinatoricsEngine {
     r: number,
   ): { total: number; explanation: string } {
     if (r > n) {
-      return { total: 0, explanation: `r cannot exceed n, where r is ${r} and n is ${n}` };
+      return {
+        total: 0,
+        explanation: `r cannot exceed n, where r is ${r} and n is ${n}`,
+      };
     }
     if (r <= 0) {
       return { total: 0, explanation: 'At least one procedure is required' };
@@ -43,13 +51,15 @@ export class CombinatoricsEngine {
     r: number,
   ): { total: number; explanation: string } {
     if (r > n) {
-      return { total: 0, explanation: `r cannot exceed n, where r is ${r} and n is ${n}` };
+      return {
+        total: 0,
+        explanation: `r cannot exceed n, where r is ${r} and n is ${n}`,
+      };
     }
     if (r <= 0) {
       return { total: 0, explanation: 'At least one procedure is required' };
     }
 
-    // Use symmetry C(n, r) = C(n, min(r, n-r)) to avoid overflow
     const k = Math.min(r, n - r);
     let result = 1;
     for (let i = 1; i <= k; i++) {
