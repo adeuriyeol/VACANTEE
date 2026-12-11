@@ -1,0 +1,184 @@
+using Microsoft.AspNetCore.Mvc;
+using vacanTEE_DS2.Models;
+using vacanTEE_DS2.Services;
+using vacanTEE_DS2.ViewModels;
+
+namespace vacanTEE_DS2.Controllers;
+
+public class AccountController : Controller
+{
+    private readonly ClinicStateStore _store;
+
+    public AccountController(ClinicStateStore store)
+    {
+        _store = store;
+    }
+
+    [HttpGet]
+    public IActionResult Login(string role = "Patient", string? email = null, string? info = null)
+    {
+        var existing = SessionAuthHelper.GetCurrentUser(HttpContext.Session);
+        if (existing is not null)
+        {
+            return existing.Role == "Admin"
+                ? RedirectToAction("Index", "Admin")
+                : RedirectToAction("Index", "Home");
+        }
+
+        return View(new AuthPageViewModel
+        {
+            Role = role == "Admin" ? "Admin" : "Patient",
+            Mode = "login",
+            Email = email,
+            InfoMessage = info
+        });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public IActionResult Login(
+        string role,
+        string email,
+        string password,
+        string? selectedDoctor,
+        bool rememberMe = true)
+    {
+        var normalizedRole = role == "Admin" ? "Admin" : "Patient";
+        var docName = string.IsNullOrWhiteSpace(selectedDoctor)
+            ? ClinicCatalogService.Doctors[0].Name
+            : selectedDoctor.Trim();
+        var trimmedEmail = (email ?? string.Empty).Trim();
+
+        var vm = new AuthPageViewModel
+        {
+            Role = normalizedRole,
+            Mode = "login",
+            Email = trimmedEmail,
+            SelectedDoctor = docName,
+            RememberMe = rememberMe
+        };
+
+        if (string.IsNullOrWhiteSpace(trimmedEmail) || !trimmedEmail.Contains('@'))
+        {
+            vm.ErrorMessage = "Please enter a valid email address.";
+            return View(vm);
+        }
+
+        if (string.IsNullOrEmpty(password))
+        {
+            vm.ErrorMessage = "Please enter your password.";
+            return View(vm);
+        }
+
+        if (normalizedRole == "Admin")
+        {
+            if (!string.Equals(trimmedEmail, "admin@gmail.com", StringComparison.OrdinalIgnoreCase)
+                || password != "admin1234")
+            {
+                vm.ErrorMessage = "Invalid admin email or password. Access denied.";
+                return View(vm);
+            }
+
+            SessionAuthHelper.SetCurrentUser(HttpContext.Session, new AuthUser
+            {
+                Name = docName,
+                Email = "admin@gmail.com",
+                Role = "Admin",
+                DoctorName = docName
+            });
+
+            return RedirectToAction("Index", "Admin", new { section = "overview" });
+        }
+
+        var matched = _store.FindAccountByEmail(trimmedEmail);
+        if (matched is null)
+        {
+            vm.ErrorMessage = !_store.HasAnyPatientAccounts()
+                ? $"No patient accounts exist yet for {trimmedEmail}. Please create an account first."
+                : $"No patient account found for {trimmedEmail}. Please create an account first.";
+            vm.OfferCreateAccount = true;
+            return View(vm);
+        }
+
+        if (matched.Password != password)
+        {
+            vm.ErrorMessage = "Incorrect password. Please try again.";
+            return View(vm);
+        }
+
+        SessionAuthHelper.SetCurrentUser(HttpContext.Session, new AuthUser
+        {
+            Name = matched.Name,
+            Email = matched.Email,
+            Role = "Patient"
+        });
+
+        return RedirectToAction("Index", "Home");
+    }
+
+    [HttpGet]
+    public IActionResult Register(string? email = null)
+    {
+        return View(new AuthPageViewModel
+        {
+            Role = "Patient",
+            Mode = "register",
+            Email = email
+        });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public IActionResult Register(
+        string? fullName,
+        string email,
+        string password,
+        bool rememberMe = true)
+    {
+        var trimmedEmail = (email ?? string.Empty).Trim();
+        var vm = new AuthPageViewModel
+        {
+            Role = "Patient",
+            Mode = "register",
+            FullName = fullName,
+            Email = trimmedEmail,
+            RememberMe = rememberMe
+        };
+
+        if (string.IsNullOrWhiteSpace(trimmedEmail) || !trimmedEmail.Contains('@'))
+        {
+            vm.ErrorMessage = "Please enter a valid email address.";
+            return View(vm);
+        }
+
+        if (string.IsNullOrEmpty(password) || password.Length < 4)
+        {
+            vm.ErrorMessage = "Password must be at least 4 characters long.";
+            return View(vm);
+        }
+
+        if (_store.FindAccountByEmail(trimmedEmail) is not null)
+        {
+            vm.ErrorMessage = "An account with this email already exists. Please switch to Log in.";
+            return View(vm);
+        }
+
+        var account = _store.RegisterPatientAccount(fullName, trimmedEmail, password);
+        SessionAuthHelper.SetCurrentUser(HttpContext.Session, new AuthUser
+        {
+            Name = account.Name,
+            Email = account.Email,
+            Role = "Patient"
+        });
+
+        return RedirectToAction("Index", "Home");
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public IActionResult Logout()
+    {
+        SessionAuthHelper.ClearCurrentUser(HttpContext.Session);
+        return RedirectToAction("Login", "Account");
+    }
+}

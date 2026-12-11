@@ -1,6 +1,36 @@
-﻿@{
-    ViewData["Title"] = "Privacy Policy";
+@model PrivacyPolicyViewModel
+@{
+    ViewData["Title"] = Model.Title;
 }
-<h1>@ViewData["Title"]</h1>
 
-<p>Use this page to detail your site's privacy policy.</p>
+<div class="auth-page-bg">
+    <div class="auth-center-wrap">
+        <div class="apple-glass auth-card" style="max-width: 600px;">
+            <div class="privacy-header-left" style="margin-bottom: 1.25rem;">
+                <div class="privacy-shield-badge">
+                    <partial name="_Icon" model='("shield-check", "icon-md")' />
+                </div>
+                <div>
+                    <h1 class="modal-title-md">@Model.Title</h1>
+                    <p class="modal-subtitle-xs">@Model.Subtitle</p>
+                </div>
+            </div>
+
+            <div class="privacy-sections">
+                @foreach (var sec in Model.Sections)
+                {
+                    <div class="privacy-section-card">
+                        <h3>@sec.Title</h3>
+                        <p>@sec.Body</p>
+                    </div>
+                }
+            </div>
+
+            <div class="privacy-footer" style="margin-top: 1.5rem;">
+                <a asp-controller="Home" asp-action="Index" class="btn-primary-pill-sm" style="text-decoration: none; display: inline-flex; align-items: center;">
+                    Back to vacanTEE
+                </a>
+            </div>
+        </div>
+    </div>
+</div>

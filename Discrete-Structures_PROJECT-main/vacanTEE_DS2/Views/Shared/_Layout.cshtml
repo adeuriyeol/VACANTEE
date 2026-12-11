@@ -1,50 +1,155 @@
-﻿<!DOCTYPE html>
+@{
+    var shell = (Model as IHasWorkspaceShell)?.Shell;
+    var title = ViewData["Title"] as string ?? "vacanTEE — Clinic Appointment Scheduler";
+}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - vacanTEE_DS2</title>
-    <script type="importmap"></script>
-    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <title>@title</title>
+    <link rel="icon" href="~/favicon.ico" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/vacanTEE_DS2.styles.css" asp-append-version="true" />
 </head>
-<body>
-    <header>
-        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
-            <div class="container-fluid">
-                <a class="navbar-brand" asp-area="" asp-controller="Home" asp-action="Index">vacanTEE_DS2</a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
-                    <span class="navbar-toggler-icon"></span>
+<body class="vacantee-body">
+@if (shell is not null)
+{
+    var returnUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
+    <div class="workspace-shell">
+        <div class="ambient-orb ambient-orb-top" aria-hidden="true"></div>
+        <div class="ambient-orb ambient-orb-bottom" aria-hidden="true"></div>
+
+        <!-- Mobile Frosted Header Bar -->
+        <header class="mobile-header">
+            <a asp-controller="@(shell.IsAdmin ? "Admin" : "Home")" asp-action="Index" class="brand-wordmark">vacanTEE</a>
+            <div class="mobile-header-actions">
+                <partial name="_NotificationPanel" model="shell" />
+                <button type="button" class="icon-btn" data-mobile-menu-toggle aria-label="Toggle navigation">
+                    <span class="menu-icon-open"><partial name="_Icon" model='("menu", "icon-md")' /></span>
+                    <span class="menu-icon-close hidden"><partial name="_Icon" model='("x", "icon-md")' /></span>
                 </button>
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
-                    <ul class="navbar-nav flex-grow-1">
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="Home" asp-action="Index">Home</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="Home" asp-action="Privacy">Privacy</a>
-                        </li>
-                    </ul>
+            </div>
+        </header>
+
+        <div class="mobile-backdrop hidden" data-mobile-backdrop></div>
+
+        <!-- Left Frosted Sidebar -->
+        <aside class="workspace-sidebar" data-sidebar>
+            <div>
+                <div class="sidebar-brand-row">
+                    <a asp-controller="@(shell.IsAdmin ? "Admin" : "Home")" asp-action="Index" class="brand-wordmark-lg">
+                        vacanTEE
+                    </a>
+                    @if (shell.IsAdmin)
+                    {
+                        <span class="admin-role-pill">ADMIN</span>
+                    }
+                </div>
+
+                <div>
+                    <p class="sidebar-section-label">
+                        @(shell.IsAdmin ? "CLINIC ADMIN" : "WORKSPACE")
+                    </p>
+                    <nav aria-label="Workspace" class="sidebar-nav">
+                        @if (shell.IsAdmin)
+                        {
+                            var adminLinks = new (string Id, string Label, string Icon, string Section, int Badge)[]
+                            {
+                                ("admin-overview", "Overview", "layout-dashboard", "overview", shell.PendingAppointmentCount),
+                                ("admin-tickets", "Tickets", "ticket", "tickets", shell.PendingTicketCount),
+                                ("admin-queue", "Queue Control", "users", "queue", 0),
+                                ("admin-slots", "OPD Slots", "sliders", "slots", 0)
+                            };
+                            foreach (var item in adminLinks)
+                            {
+                                var isActive = shell.ActiveNav == item.Id;
+                                <a asp-controller="Admin"
+                                   asp-action="Index"
+                                   asp-route-section="@item.Section"
+                                   class="sidebar-link @(isActive ? "is-active" : "")">
+                                    <span class="sidebar-link-inner">
+                                        <partial name="_Icon" model='(item.Icon, "icon-sm sidebar-link-icon")' />
+                                        <span>@item.Label</span>
+                                    </span>
+                                    @if (item.Badge > 0)
+                                    {
+                                        <span class="sidebar-badge tabular-nums">@item.Badge</span>
+                                    }
+                                </a>
+                            }
+                        }
+                        else
+                        {
+                            var patientLinks = new (string Id, string Label, string Icon, string Controller)[]
+                            {
+                                ("home", "Home", "home", "Home"),
+                                ("schedule", "Schedule", "calendar", "Schedule"),
+                                ("appointments", "Appointments", "clipboard", "Appointments"),
+                                ("queue", "Queue", "list-filter", "Queue")
+                            };
+                            foreach (var item in patientLinks)
+                            {
+                                var isActive = shell.ActiveNav == item.Id;
+                                <a asp-controller="@item.Controller"
+                                   asp-action="Index"
+                                   class="sidebar-link @(isActive ? "is-active" : "")">
+                                    <span class="sidebar-link-inner">
+                                        <partial name="_Icon" model='(item.Icon, "icon-sm sidebar-link-icon")' />
+                                        <span>@item.Label</span>
+                                    </span>
+                                </a>
+                            }
+                        }
+                    </nav>
                 </div>
             </div>
-        </nav>
-    </header>
-    <div class="container">
-        <main role="main" class="pb-3">
-            @RenderBody()
-        </main>
-    </div>
 
-    <footer class="border-top footer text-muted">
-        <div class="container">
-            &copy; 2026 - vacanTEE_DS2 - <a asp-area="" asp-controller="Home" asp-action="Privacy">Privacy</a>
-        </div>
-    </footer>
-    <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="~/js/site.js" asp-append-version="true"></script>
-    @await RenderSectionAsync("Scripts", required: false)
+            <div class="sidebar-footer">
+                <div class="sidebar-user">
+                    <div class="avatar-circle">@shell.UserInitials</div>
+                    <div class="sidebar-user-meta">
+                        <div class="sidebar-user-name">
+                            @(shell.IsAdmin ? $"Dr. {shell.ActiveDoctorName}" : shell.CurrentUser.Name)
+                        </div>
+                        <div class="sidebar-user-role">
+                            @(shell.IsAdmin ? "Admin · Approver" : shell.CurrentUser.Role)
+                        </div>
+                    </div>
+                </div>
+
+                <form asp-controller="Account" asp-action="Logout" method="post">
+                    <button type="submit" title="Log out / Switch role" aria-label="Log out" class="logout-btn">
+                        <partial name="_Icon" model='("log-out", "icon-xs")' />
+                    </button>
+                </form>
+            </div>
+        </aside>
+
+        <!-- Main Viewport -->
+        <main class="workspace-main">
+            <div class="workspace-container">
+                <div class="desktop-utility-bar">
+                    <partial name="_NotificationPanel" model="shell" />
+                </div>
+
+                <div class="page-fade-in">
+                    @RenderBody()
+                </div>
+            </div>
+        </main>
+
+        <partial name="_ScheduleModal" model="shell.ScheduleModal" />
+    </div>
+}
+else
+{
+    @RenderBody()
+}
+
+<script src="~/js/site.js" asp-append-version="true"></script>
+@await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

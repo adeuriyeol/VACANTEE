@@ -1,0 +1,497 @@
+@model AdminViewModel
+@{
+    ViewData["Title"] = "Admin Operations — vacanTEE";
+    var activeDoctor = Model.Shell.ActiveDoctorName;
+}
+
+<div class="page-stack">
+    @if (Model.Section == "overview")
+    {
+        <div class="page-header-row">
+            <div>
+                <h1 class="page-title">Admin Operations</h1>
+                <p class="page-subtitle">
+                    Approving as <strong class="text-apple-blue">Dr. @activeDoctor</strong> · Approve bookings, tickets, and OPD queues.
+                </p>
+            </div>
+            <div class="header-actions-wrap">
+                <form asp-controller="Admin" asp-action="SwitchDoctor" method="post" class="apple-glass doctor-switch-pill">
+                    <input type="hidden" name="section" value="overview" />
+                    <partial name="_Icon" model='("stethoscope", "icon-sm text-apple-blue shrink-0")' />
+                    <select name="doctorName" aria-label="Approving Doctor" onchange="this.form.submit()" class="doctor-switch-select">
+                        @foreach (var doc in Model.Doctors)
+                        {
+                            if (doc.Name == activeDoctor)
+                            {
+                                <option value="@doc.Name" selected>Dr. @doc.Name (@doc.DeptCode)</option>
+                            }
+                            else
+                            {
+                                <option value="@doc.Name">Dr. @doc.Name (@doc.DeptCode)</option>
+                            }
+                        }
+                    </select>
+                </form>
+
+                <form asp-controller="Admin" asp-action="ResetSystem" method="post">
+                    <button type="submit" class="btn-glass-secondary">
+                        <partial name="_Icon" model='("rotate-ccw", "icon-xs")' />
+                        <span>Reset System</span>
+                    </button>
+                </form>
+
+                @if (Model.PendingAppointments.Count > 0)
+                {
+                    <form asp-controller="Admin" asp-action="ApproveAllPending" method="post">
+                        <button type="submit" class="btn-apple-primary-sm">
+                            <partial name="_Icon" model='("check", "icon-sm")' />
+                            <span>Approve All Pending (@Model.PendingAppointments.Count)</span>
+                        </button>
+                    </form>
+                }
+            </div>
+        </div>
+
+        <!-- 4 KPI Cards -->
+        <div class="kpi-grid-4">
+            <div class="apple-glass kpi-admin-card">
+                <div class="kpi-admin-top">
+                    <span>Pending Tickets</span>
+                    <partial name="_Icon" model='("ticket", "icon-sm text-amber-600")' />
+                </div>
+                <div class="kpi-admin-num text-amber-600 tabular-nums">@Model.PendingTickets.Count</div>
+                <div class="kpi-admin-foot">Awaiting admin action</div>
+            </div>
+
+            <div class="apple-glass kpi-admin-card">
+                <div class="kpi-admin-top">
+                    <span>Pending Approvals</span>
+                    <partial name="_Icon" model='("shield-check", "icon-sm text-apple-blue")' />
+                </div>
+                <div class="kpi-admin-num text-apple-blue tabular-nums">@Model.PendingAppointments.Count</div>
+                <div class="kpi-admin-foot">New patient requests</div>
+            </div>
+
+            <div class="apple-glass kpi-admin-card">
+                <div class="kpi-admin-top">
+                    <span>Locked Approved</span>
+                    <partial name="_Icon" model='("lock", "icon-sm text-emerald-600")' />
+                </div>
+                <div class="kpi-admin-num text-emerald-600 tabular-nums">@Model.ApprovedAppointments.Count</div>
+                <div class="kpi-admin-foot">Protected by ticket policy</div>
+            </div>
+
+            <div class="apple-blue-glass kpi-admin-card text-white">
+                <div class="kpi-admin-top is-light">
+                    <span>Now Serving</span>
+                    <partial name="_Icon" model='("users", "icon-sm text-white-80")' />
+                </div>
+                <div class="kpi-admin-num tabular-nums">#@Model.QueueState.NowServing</div>
+                <div class="kpi-admin-foot is-light">
+                    @(Model.QueueState.AutoAdvanceEnabled
+                        ? $"Auto-advance every {Model.QueueState.IntervalSeconds}s"
+                        : "Manual queue mode")
+                </div>
+            </div>
+        </div>
+
+        <!-- Patient Booking Approvals List -->
+        <div class="apple-glass admin-panel-card">
+            <div class="admin-panel-head">
+                <div>
+                    <h2 class="card-heading-sm">Patient Booking Approvals</h2>
+                    <p class="card-subtext-xs">Once approved, schedules lock and patients must file a ticket to modify them.</p>
+                </div>
+            </div>
+
+            <div class="admin-rows-list">
+                @if (Model.Appointments.Count == 0)
+                {
+                    <div class="empty-table-cell">No patient bookings submitted yet.</div>
+                }
+                else
+                {
+                    foreach (var apt in Model.Appointments)
+                    {
+                        var isApproved = apt.Status == "Confirmed";
+                        <div class="admin-approval-row">
+                            <div>
+                                <div class="admin-apt-title-row">
+                                    <span class="table-cell-title">@apt.Title</span>
+                                    <span class="text-muted-xs">@apt.SlotId</span>
+                                </div>
+                                <div class="text-muted-xs tabular-nums">
+                                    @apt.PatientName · @apt.DateLabel at @apt.TimeLabel (@(apt.DurationMins)m)
+                                </div>
+                            </div>
+
+                            @if (isApproved)
+                            {
+                                <span class="status-pill is-emerald">
+                                    <partial name="_Icon" model='("lock", "icon-3xs")' />
+                                    <span>@(!string.IsNullOrEmpty(apt.ApprovedBy) ? $"Approved by Dr. {apt.ApprovedBy} · Locked" : "Approved · Locked")</span>
+                                </span>
+                            }
+                            else
+                            {
+                                <form asp-controller="Admin" asp-action="ApproveAppointment" method="post">
+                                    <input type="hidden" name="id" value="@apt.Id" />
+                                    <button type="submit" class="btn-apple-primary-xs">
+                                        <partial name="_Icon" model='("check", "icon-xs")' />
+                                        <span>Approve &amp; Lock</span>
+                                    </button>
+                                </form>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
+    else if (Model.Section == "tickets")
+    {
+        <div class="page-header-row">
+            <div>
+                <h1 class="page-title-sm">Tickets &amp; Approvals</h1>
+                <p class="page-subtitle-sm">Approve, edit, or automate patient reschedule and cancellation tickets.</p>
+            </div>
+
+            <div class="header-actions-wrap">
+                <form asp-controller="Admin" asp-action="ToggleAutoApproveTickets" method="post">
+                    <button type="submit" class="btn-auto-approve @(Model.QueueState.AutoApproveTickets ? "is-on" : "")">
+                        <partial name="_Icon" model='("zap", "icon-xs")' />
+                        <span>Auto-Approve New Tickets: @(Model.QueueState.AutoApproveTickets ? "ON" : "OFF")</span>
+                    </button>
+                </form>
+
+                <form asp-controller="Admin" asp-action="RunAutoApprovalBatch" method="post">
+                    <button type="submit" class="btn-apple-primary-sm">
+                        <partial name="_Icon" model='("sparkles", "icon-xs")' />
+                        <span>Run Auto-Approval Batch</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(Model.BatchMessage))
+        {
+            <div class="alert-blue">
+                <partial name="_Icon" model='("check-circle", "icon-sm shrink-0")' />
+                <span>@Model.BatchMessage</span>
+            </div>
+        }
+
+        <div class="apple-glass admin-panel-card">
+            @if (Model.Tickets.Count == 0)
+            {
+                <div class="empty-table-cell">No schedule change tickets submitted yet.</div>
+            }
+            else
+            {
+                <div class="admin-rows-list">
+                    @foreach (var tkt in Model.Tickets)
+                    {
+                        <div class="admin-ticket-item">
+                            <div class="admin-ticket-top">
+                                <div class="ticket-row-left">
+                                    <div class="ticket-meta-top">
+                                        <span class="ticket-id">@tkt.Id</span>
+                                        <span class="status-pill @(tkt.Status == "Approved" ? "is-emerald" : tkt.Status == "Declined" ? "is-red" : "is-amber")">
+                                            @tkt.Status
+                                        </span>
+                                        <span class="ticket-type-label">@tkt.RequestType · @tkt.AppointmentTitle</span>
+                                        <span class="ticket-created-at">@tkt.PatientName · @tkt.CreatedAt</span>
+                                    </div>
+                                    <p class="ticket-requested">
+                                        Current: @tkt.CurrentDateTime → Requested: <strong>@tkt.RequestedSummary</strong>
+                                    </p>
+                                    <p class="ticket-reason-sub">Reason: &ldquo;@tkt.Reason&rdquo;</p>
+                                    @if (!string.IsNullOrEmpty(tkt.AdminNote))
+                                    {
+                                        <p class="ticket-admin-note-green">Note: @tkt.AdminNote</p>
+                                    }
+                                </div>
+
+                                @if (tkt.Status == "Pending")
+                                {
+                                    <div class="admin-ticket-actions">
+                                        <form asp-controller="Admin" asp-action="ApproveTicket" method="post">
+                                            <input type="hidden" name="ticketId" value="@tkt.Id" />
+                                            <input type="hidden" name="overrideDayIndex" value="@tkt.RequestedDayIndex" />
+                                            <input type="hidden" name="overrideSlotId" value="@tkt.RequestedSlotId" />
+                                            <input type="hidden" name="adminNote" value="Approved by Dr. @activeDoctor." />
+                                            <button type="submit" class="btn-emerald-sm">
+                                                <partial name="_Icon" model='("check", "icon-xs")' />
+                                                <span>Approve</span>
+                                            </button>
+                                        </form>
+
+                                        <button type="button" data-toggle-ticket-edit="@tkt.Id" class="btn-soft-blue-md">
+                                            <partial name="_Icon" model='("edit", "icon-xs")' />
+                                            <span>Edit &amp; Approve</span>
+                                        </button>
+
+                                        <form asp-controller="Admin" asp-action="DeclineTicket" method="post">
+                                            <input type="hidden" name="ticketId" value="@tkt.Id" />
+                                            <button type="submit" class="btn-danger-soft-sm">
+                                                <partial name="_Icon" model='("x", "icon-xs")' />
+                                                <span>Decline</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                }
+                            </div>
+
+                            @if (tkt.Status == "Pending")
+                            {
+                                <form id="edit-ticket-form-@tkt.Id"
+                                      asp-controller="Admin"
+                                      asp-action="ApproveTicket"
+                                      method="post"
+                                      class="ticket-edit-drawer hidden">
+                                    <input type="hidden" name="ticketId" value="@tkt.Id" />
+
+                                    <div>
+                                        <label class="ticket-field-label">Assign Day</label>
+                                        <select name="overrideDayIndex" class="ticket-select-sm">
+                                            @foreach (var d in Model.WeekDays)
+                                            {
+                                                if (d.Index == (tkt.RequestedDayIndex ?? 0))
+                                                {
+                                                    <option value="@d.Index" selected>@d.ShortDate</option>
+                                                }
+                                                else
+                                                {
+                                                    <option value="@d.Index">@d.ShortDate</option>
+                                                }
+                                            }
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label class="ticket-field-label">Assign Slot</label>
+                                        <select name="overrideSlotId" class="ticket-select-sm">
+                                            @foreach (var s in Model.OpenSlots)
+                                            {
+                                                if (s.Slot.SlotId == tkt.RequestedSlotId)
+                                                {
+                                                    <option value="@s.Slot.SlotId" selected>@s.Slot.SlotId · @s.Slot.TimeLabel</option>
+                                                }
+                                                else
+                                                {
+                                                    <option value="@s.Slot.SlotId">@s.Slot.SlotId · @s.Slot.TimeLabel</option>
+                                                }
+                                            }
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label class="ticket-field-label">Admin Note</label>
+                                        <input type="text" name="adminNote" value="Adjusted and approved by Dr. @activeDoctor." class="ticket-select-sm" />
+                                    </div>
+
+                                    <div class="ticket-edit-btns">
+                                        <button type="submit" class="btn-apple-primary-xs" style="flex: 1;">Save &amp; Approve</button>
+                                        <button type="button" data-cancel-ticket-edit="@tkt.Id" class="btn-white-xs">Cancel</button>
+                                    </div>
+                                </form>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+    else if (Model.Section == "queue")
+    {
+        <div class="page-header-row">
+            <div>
+                <h1 class="page-title-sm">Queue Automation Console</h1>
+                <p class="page-subtitle-sm">Automate live patient queue progression, cadence, and check-ins.</p>
+            </div>
+
+            <div class="header-actions-wrap">
+                <form asp-controller="Admin" asp-action="ToggleAutoQueue" method="post">
+                    <button type="submit" class="btn-apple-primary-sm @(Model.QueueState.AutoAdvanceEnabled ? "is-emerald-bg" : "")">
+                        <partial name="_Icon" model='(Model.QueueState.AutoAdvanceEnabled ? "pause" : "play", "icon-xs")' />
+                        <span>@(Model.QueueState.AutoAdvanceEnabled ? "Pause Auto-Queue" : "Start Auto-Queue")</span>
+                    </button>
+                </form>
+
+                <form asp-controller="Admin" asp-action="ResetQueue" method="post">
+                    <button type="submit" class="btn-glass-secondary">
+                        <partial name="_Icon" model='("rotate-ccw", "icon-xs")' />
+                        <span>Reset</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <div class="admin-queue-grid" data-live-queue-root data-auto-enabled="@Model.QueueState.AutoAdvanceEnabled.ToString().ToLowerInvariant()">
+            <div class="apple-blue-glass admin-live-counter-card">
+                <div class="queue-status-top">
+                    <span class="queue-status-eyebrow">Live Queue Counter</span>
+                    <span class="preview-pill">@(Model.QueueState.AutoAdvanceEnabled ? "AUTOMATED" : "MANUAL")</span>
+                </div>
+
+                <div class="admin-counter-mid">
+                    <div id="queue-now-serving" class="queue-big-num is-white tabular-nums">@Model.QueueState.NowServing</div>
+                    <div class="queue-status-eyebrow tabular-nums">of <span id="queue-total-issued">@Model.QueueState.TotalIssued</span> issued tickets</div>
+                </div>
+
+                <div class="preview-actions">
+                    <form asp-controller="Admin" asp-action="AdvanceQueue" method="post">
+                        <button type="submit" class="btn-preview-white">Call Next (#@(Model.QueueState.NowServing + 1))</button>
+                    </form>
+                    <form asp-controller="Admin" asp-action="AutoCheckInAll" method="post">
+                        <button type="submit" class="btn-preview-glass">Auto-Check-In Approved</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="apple-glass admin-cadence-card">
+                <h2 class="card-heading-sm">Automation Cadence &amp; Check-In Roster</h2>
+
+                <div class="cadence-bar">
+                    <span class="cadence-label">Auto-Advance Interval</span>
+                    <div class="cadence-options">
+                        @foreach (var sec in new[] { 3, 5, 10 })
+                        {
+                            <form asp-controller="Admin" asp-action="UpdateQueueInterval" method="post">
+                                <input type="hidden" name="seconds" value="@sec" />
+                                <button type="submit" class="filter-pill-btn @(Model.QueueState.IntervalSeconds == sec ? "is-active" : "")">
+                                    @(sec)s
+                                </button>
+                            </form>
+                        }
+                    </div>
+                </div>
+
+                <div class="roster-list">
+                    @foreach (var apt in Model.Appointments)
+                    {
+                        var isChecked = Model.CheckedInIds.Contains(apt.Id);
+                        <div class="roster-row">
+                            <div>
+                                <strong>@apt.Title</strong>
+                                <span class="text-slate-500"> · @apt.TimeLabel (@(apt.SlotId ?? "OPD"))</span>
+                            </div>
+                            <span class="status-pill @(isChecked ? "is-blue" : "is-slate")">
+                                @(isChecked ? "Checked In" : "Scheduled")
+                            </span>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="apple-glass slots-admin-card">
+            <div class="slots-admin-header">
+                <div class="slots-admin-title-group">
+                    <partial name="_Icon" model='("sliders", "icon-md text-apple-blue")' />
+                    <div>
+                        <h1 class="card-heading-lg">UP-PGH Clinic Slot Pool (@Model.OpenSlots.Count/@Model.AllSlots.Count Open)</h1>
+                        <p class="card-subtext-xs">Manage date-specific clinic slots and assigned doctors across Nov 23–29, 2026.</p>
+                    </div>
+                </div>
+                <form asp-controller="Admin" asp-action="ResetSlots" method="post">
+                    <input type="hidden" name="slotDayFilter" value="@Model.SlotDayFilter" />
+                    <button type="submit" class="link-blue-sm">Reset Default Slots</button>
+                </form>
+            </div>
+
+            <form asp-controller="Admin" asp-action="AddSlot" method="post" class="add-slot-form">
+                <input type="hidden" name="slotDayFilter" value="@Model.SlotDayFilter" />
+
+                <div>
+                    <label class="slot-field-label">Date</label>
+                    <select name="dayIndex" class="ticket-select-sm">
+                        @foreach (var d in Model.WeekDays)
+                        {
+                            <option value="@d.Index">@d.ShortDate</option>
+                        }
+                    </select>
+                </div>
+
+                <div>
+                    <label class="slot-field-label">Department</label>
+                    <select name="deptCode" id="admin-add-dept" class="ticket-select-sm">
+                        @foreach (var d in Model.Departments.Values)
+                        {
+                            <option value="@d.Code">@d.Code — @d.ShortName (@(d.DurationMins)m)</option>
+                        }
+                    </select>
+                </div>
+
+                <div>
+                    <label class="slot-field-label">Attending Doctor</label>
+                    <select name="doctorName" id="admin-add-doctor" class="ticket-select-sm">
+                        @foreach (var doc in Model.Doctors)
+                        {
+                            <option value="@doc.Name">@doc.Name (@doc.DeptCode)</option>
+                        }
+                    </select>
+                </div>
+
+                <div>
+                    <label class="slot-field-label">Start Time</label>
+                    <input type="time" name="timeHhMm" value="10:30" class="ticket-select-sm tabular-nums" />
+                </div>
+
+                <button type="submit" class="btn-apple-primary-xs" style="height: 2.25rem;">+ Add Slot</button>
+
+                @if (!string.IsNullOrEmpty(Model.SlotFormMessage))
+                {
+                    <span class="slot-form-msg">@Model.SlotFormMessage</span>
+                }
+            </form>
+
+            <!-- Date Filter Bar -->
+            <div class="slot-day-filter-bar">
+                <a asp-controller="Admin"
+                   asp-action="Index"
+                   asp-route-section="slots"
+                   asp-route-slotDayFilter="-1"
+                   class="day-filter-chip @(Model.SlotDayFilter == -1 ? "is-active" : "")">
+                    All Days (@Model.AllSlots.Count)
+                </a>
+                @foreach (var d in Model.WeekDays)
+                {
+                    <a asp-controller="Admin"
+                       asp-action="Index"
+                       asp-route-section="slots"
+                       asp-route-slotDayFilter="@d.Index"
+                       class="day-filter-chip @(Model.SlotDayFilter == d.Index ? "is-active" : "")">
+                        @d.Short @d.Day
+                    </a>
+                }
+            </div>
+
+            <div class="slots-grid-3">
+                @foreach (var slot in Model.AllSlots
+                    .Where(s => Model.SlotDayFilter == -1 || s.DayIndex == Model.SlotDayFilter)
+                    .OrderBy(s => s.DayIndex)
+                    .ThenBy(s => s.Slot.StartMins))
+                {
+                    var dayLabel = Model.WeekDays.ElementAtOrDefault(slot.DayIndex)?.ShortDate ?? "Mon, Nov 23";
+                    <form asp-controller="Admin" asp-action="ToggleSlot" method="post">
+                        <input type="hidden" name="slotId" value="@slot.Slot.SlotId" />
+                        <input type="hidden" name="slotDayFilter" value="@Model.SlotDayFilter" />
+                        <button type="submit" class="slot-toggle-card @(slot.IsDisabled ? "is-closed" : "is-open")">
+                            <div class="slot-toggle-left">
+                                <div class="slot-toggle-title">@dayLabel · @slot.Slot.DeptCode</div>
+                                <div class="slot-toggle-doc">@slot.DoctorName</div>
+                                <div class="slot-toggle-time tabular-nums">@ClinicMockData.FormatTimeRange(slot.Slot.StartMins, slot.Slot.DurationMins) (@slot.Slot.SlotId)</div>
+                            </div>
+                            <span class="slot-state-badge @(slot.IsDisabled ? "is-closed" : "is-open")">
+                                @(slot.IsDisabled ? "Closed" : "Open")
+                            </span>
+                        </button>
+                    </form>
+                }
+            </div>
+        </div>
+    }
+</div>

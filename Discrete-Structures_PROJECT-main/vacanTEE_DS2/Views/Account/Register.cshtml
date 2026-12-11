@@ -1,0 +1,92 @@
+@model AuthPageViewModel
+@{
+    ViewData["Title"] = "vacanTEE — Create Account";
+}
+
+<div class="auth-page-bg">
+    <div class="ambient-orb auth-orb-top" aria-hidden="true"></div>
+    <div class="ambient-orb auth-orb-bottom" aria-hidden="true"></div>
+
+    <div class="register-shell">
+        <div class="register-top-bar">
+            <a asp-controller="Account" asp-action="Login" class="auth-mobile-brand" style="display: inline-block; text-decoration: none;">
+                vacan<span class="text-apple-blue">TEE</span>
+            </a>
+            <div class="auth-support-wrap">
+                <span class="text-muted-sm">Need help?</span>
+                <button type="button" data-support-trigger class="link-blue-sm">Contact support</button>
+            </div>
+        </div>
+
+        <div class="auth-center-wrap">
+            <div class="apple-glass auth-card">
+                <p class="eyebrow-label">PATIENT REGISTRATION</p>
+                <h2 class="auth-title">Create your account</h2>
+                <p class="auth-subtitle">Your schedule. Your appointments. Your care.</p>
+
+                @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+                {
+                    <div class="auth-alert-error">
+                        <p>@Model.ErrorMessage</p>
+                    </div>
+                }
+
+                <div id="auth-info-banner" class="auth-alert-info @(string.IsNullOrEmpty(Model.InfoMessage) ? "hidden" : "")">
+                    <partial name="_Icon" model='("check-circle", "icon-sm shrink-0 text-apple-blue")' />
+                    <span id="auth-info-text">@Model.InfoMessage</span>
+                </div>
+
+                <form asp-controller="Account" asp-action="Register" method="post" class="auth-form">
+                    <div class="form-group">
+                        <label for="reg-name" class="form-label">Full name</label>
+                        <input id="reg-name"
+                               name="fullName"
+                               type="text"
+                               value="@Model.FullName"
+                               placeholder="Juan Dela Cruz"
+                               class="glass-input" />
+                    </div>
+
+                    <div class="form-group">
+                        <label for="reg-email" class="form-label">Email address</label>
+                        <input id="reg-email"
+                               name="email"
+                               type="email"
+                               value="@Model.Email"
+                               placeholder="you@example.com"
+                               class="glass-input" />
+                    </div>
+
+                    <div class="form-group">
+                        <label for="reg-password" class="form-label">Password</label>
+                        <div class="input-password-wrap">
+                            <input id="reg-password"
+                                   name="password"
+                                   type="password"
+                                   placeholder="Create a password (min. 4 chars)"
+                                   class="glass-input has-right-btn" />
+                            <button type="button" data-toggle-password="reg-password" class="password-toggle-btn">
+                                <span data-pw-show>Show</span>
+                                <span data-pw-hide class="hidden">Hide</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="rememberMe" value="true" checked class="apple-checkbox" />
+                        <span>Remember me</span>
+                    </label>
+
+                    <button type="submit" class="btn-primary-pill">Create an account</button>
+                </form>
+
+                <div class="auth-divider-footer">
+                    Already have an account?
+                    <a asp-controller="Account" asp-action="Login" class="link-blue-sm">Log in</a>
+                </div>
+            </div>
+        </div>
+
+        <div style="height: 1rem;"></div>
+    </div>
+</div>

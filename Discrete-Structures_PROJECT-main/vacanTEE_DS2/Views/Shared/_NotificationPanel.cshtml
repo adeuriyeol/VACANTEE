@@ -1,0 +1,97 @@
+@model WorkspaceShellViewModel
+@{
+    var unreadCount = Model.UnreadNotificationCount;
+    var returnUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
+}
+<div class="notif-root" data-notif-root>
+    <button type="button"
+            class="notif-trigger apple-glass"
+            data-notif-toggle
+            aria-expanded="false"
+            aria-label="Notifications">
+        <partial name="_Icon" model='("bell", "icon-sm text-apple-blue")' />
+        <span class="notif-label-desktop">Notifications</span>
+        @if (unreadCount > 0)
+        {
+            <span class="notif-count-badge tabular-nums">@unreadCount</span>
+        }
+    </button>
+
+    <div class="notif-popover hidden" data-notif-panel>
+        <div class="notif-popover-header">
+            <div>
+                <h3 class="notif-popover-title">Notifications</h3>
+                <p class="notif-popover-subtitle">
+                    @(unreadCount > 0
+                        ? $"{unreadCount} unread approval update{(unreadCount == 1 ? "" : "s")}"
+                        : "All caught up")
+                </p>
+            </div>
+            <div class="notif-popover-actions">
+                @if (unreadCount > 0)
+                {
+                    <form asp-controller="Notifications" asp-action="MarkAllRead" method="post">
+                        <input type="hidden" name="returnUrl" value="@returnUrl" />
+                        <button type="submit" class="btn-soft-blue-sm">
+                            <partial name="_Icon" model='("check-check", "icon-xs")' />
+                            <span>Mark read</span>
+                        </button>
+                    </form>
+                }
+                @if (Model.Notifications.Count > 0)
+                {
+                    <form asp-controller="Notifications" asp-action="Clear" method="post">
+                        <input type="hidden" name="returnUrl" value="@returnUrl" />
+                        <button type="submit" aria-label="Clear notifications" title="Clear all" class="icon-btn-muted hover-danger">
+                            <partial name="_Icon" model='("trash", "icon-xs")' />
+                        </button>
+                    </form>
+                }
+                <button type="button" data-notif-close aria-label="Close notifications" class="icon-btn-muted">
+                    <partial name="_Icon" model='("x", "icon-sm")' />
+                </button>
+            </div>
+        </div>
+
+        <div class="notif-list">
+            @if (Model.Notifications.Count == 0)
+            {
+                <div class="notif-empty">
+                    <partial name="_Icon" model='("bell", "icon-lg text-slate-300")' />
+                    <p class="notif-empty-title">No notifications yet</p>
+                    <p class="notif-empty-desc">Approvals from clinic doctors will appear here.</p>
+                </div>
+            }
+            else
+            {
+                foreach (var item in Model.Notifications)
+                {
+                    var isDeclined = item.Kind == "ticket_declined";
+                    <form asp-controller="Notifications" asp-action="MarkRead" method="post" class="notif-item-form">
+                        <input type="hidden" name="id" value="@item.Id" />
+                        <input type="hidden" name="returnUrl" value="@returnUrl" />
+                        <button type="submit" class="notif-item @(item.Read ? "is-read" : "is-unread")">
+                            <div class="notif-status-icon @(isDeclined ? "is-declined" : "is-approved")">
+                                <partial name="_Icon" model='(isDeclined ? "x-circle" : "check-circle", "icon-sm")' />
+                            </div>
+                            <div class="notif-item-body">
+                                <div class="notif-item-top">
+                                    <span class="notif-item-title">@item.Title</span>
+                                    <span class="notif-item-time tabular-nums">@item.Timestamp</span>
+                                </div>
+                                <p class="notif-item-doctor">
+                                    @(isDeclined ? $"Reviewed by Dr. {item.ApprovedBy}" : $"Approved by Dr. {item.ApprovedBy}")
+                                </p>
+                                <p class="notif-item-msg">@item.Message</p>
+                            </div>
+                            @if (!item.Read)
+                            {
+                                <span aria-label="Unread" class="notif-unread-dot"></span>
+                            }
+                        </button>
+                    </form>
+                }
+            }
+        </div>
+    </div>
+</div>

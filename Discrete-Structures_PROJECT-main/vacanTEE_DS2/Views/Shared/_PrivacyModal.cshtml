@@ -1,0 +1,38 @@
+@model PrivacyPolicyViewModel
+<div id="privacy-modal-backdrop"
+     class="modal-backdrop hidden"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="privacy-modal-title"
+     data-privacy-modal>
+    <div class="privacy-modal-sheet" data-modal-sheet>
+        <div class="modal-header-between">
+            <div class="privacy-header-left">
+                <div class="privacy-shield-badge">
+                    <partial name="_Icon" model='("shield-check", "icon-md")' />
+                </div>
+                <div>
+                    <h2 id="privacy-modal-title" class="modal-title-md">@Model.Title</h2>
+                    <p class="modal-subtitle-xs">@Model.Subtitle</p>
+                </div>
+            </div>
+            <button type="button" data-privacy-close aria-label="Close privacy policy" class="modal-close-circle">
+                <partial name="_Icon" model='("x", "icon-sm")' />
+            </button>
+        </div>
+
+        <div class="privacy-sections">
+            @foreach (var sec in Model.Sections)
+            {
+                <div class="privacy-section-card">
+                    <h3>@sec.Title</h3>
+                    <p>@sec.Body</p>
+                </div>
+            }
+        </div>
+
+        <div class="privacy-footer">
+            <button type="button" data-privacy-close class="btn-primary-pill-sm">Done</button>
+        </div>
+    </div>
+</div>

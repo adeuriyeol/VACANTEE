@@ -1,0 +1,316 @@
+@using System.Text.Json
+@model AppointmentsViewModel
+@{
+    ViewData["Title"] = "Appointments — vacanTEE";
+    var firstConfirmed = Model.AllAppointments.FirstOrDefault(a => a.Status == "Confirmed");
+    var slotsJson = JsonSerializer.Serialize(
+        Model.AvailableSlots.Select(s => new
+        {
+            slotId = s.Slot.SlotId,
+            deptCode = s.Slot.DeptCode,
+            dayIndex = s.DayIndex,
+            doctorName = s.DoctorName,
+            range = ClinicMockData.FormatTimeRange(s.Slot.StartMins, s.Slot.DurationMins)
+        }));
+}
+
+<script type="application/json" id="appointments-slots-json">@Html.Raw(slotsJson)</script>
+
+<div class="page-stack">
+    <!-- Header Row -->
+    <div class="page-header-row">
+        <div>
+            <h1 class="page-title">Appointments</h1>
+            <p class="page-subtitle">Approved schedules are locked—file a ticket for any reschedule or cancellation.</p>
+        </div>
+
+        <div class="header-actions-wrap">
+            <a asp-controller="Appointments" asp-action="Export" class="btn-glass-secondary">
+                <partial name="_Icon" model='("download", "icon-sm")' />
+                <span>Export</span>
+            </a>
+
+            <button type="button" data-open-schedule-modal="0" class="btn-apple-primary">
+                <partial name="_Icon" model='("plus", "icon-sm")' />
+                <span>Book appointment</span>
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.TicketNotice))
+    {
+        <div class="alert-emerald" data-dismissible-alert>
+            <div class="alert-inner">
+                <partial name="_Icon" model='("check-circle", "icon-sm shrink-0 text-emerald-600")' />
+                <span>@Model.TicketNotice</span>
+            </div>
+            <button type="button" data-dismiss-alert class="alert-close-btn">
+                <partial name="_Icon" model='("x", "icon-sm")' />
+            </button>
+        </div>
+    }
+
+    <!-- Search & Status Filter -->
+    <form asp-controller="Appointments" asp-action="Index" method="get" class="appointments-filter-bar">
+        <div class="search-input-box">
+            <span class="search-input-icon"><partial name="_Icon" model='("search", "icon-xs text-slate-400")' /></span>
+            <input type="text"
+                   name="searchQuery"
+                   value="@Model.SearchQuery"
+                   placeholder="Search procedure, doctor, or slot..."
+                   class="glass-search-field" />
+            <input type="hidden" name="statusFilter" value="@Model.StatusFilter" />
+        </div>
+
+        <div class="filter-pill-group">
+            @{
+                var statuses = new (string Id, string Label)[]
+                {
+                    ("all", "All"),
+                    ("Confirmed", "Approved"),
+                    ("Pending", "Pending")
+                };
+            }
+            @foreach (var st in statuses)
+            {
+                <a asp-controller="Appointments"
+                   asp-action="Index"
+                   asp-route-searchQuery="@Model.SearchQuery"
+                   asp-route-statusFilter="@st.Id"
+                   class="filter-pill-btn @(Model.StatusFilter == st.Id ? "is-active" : "")">
+                    @st.Label
+                </a>
+            }
+        </div>
+    </form>
+
+    <!-- Appointments Table -->
+    <div class="apple-glass table-card">
+        <div class="table-scroll">
+            <table class="apple-table">
+                <thead>
+                    <tr>
+                        <th>Appointment</th>
+                        <th>Person in-charge</th>
+                        <th>Date &amp; time</th>
+                        <th>Status</th>
+                        <th class="text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.FilteredAppointments.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="5" class="empty-table-cell">
+                                No matching appointments.
+                                <button type="button" data-open-schedule-modal="0" class="link-blue-sm">Book an appointment</button>
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        foreach (var apt in Model.FilteredAppointments)
+                        {
+                            var isHighlighted = apt.Id == Model.HighlightedId;
+                            var isApproved = apt.Status == "Confirmed";
+                            var hasPendingTicket = Model.Tickets.Any(t => t.AppointmentId == apt.Id && t.Status == "Pending");
+                            <tr class="@(isHighlighted ? "is-highlighted" : "")">
+                                <td>
+                                    <div class="table-cell-title">@apt.Title</div>
+                                    <div class="table-cell-sub tabular-nums">
+                                        @apt.DurationMins minutes@(string.IsNullOrEmpty(apt.SlotId) ? "" : $" · {apt.SlotId}")
+                                    </div>
+                                </td>
+                                <td class="table-cell-doctor">@apt.PersonInCharge</td>
+                                <td>
+                                    <div class="table-cell-date">@apt.DateLabel</div>
+                                    <div class="table-cell-time tabular-nums">@apt.TimeLabel</div>
+                                </td>
+                                <td>
+                                    <div class="status-stack">
+                                        <span class="status-pill @(isApproved ? "is-emerald" : "is-amber")">
+                                            @if (isApproved)
+                                            {
+                                                <partial name="_Icon" model='("lock", "icon-3xs")' />
+                                            }
+                                            <span>@(isApproved ? "Approved" : "Pending")</span>
+                                        </span>
+                                        @if (isApproved && !string.IsNullOrEmpty(apt.ApprovedBy))
+                                        {
+                                            <span class="approved-by-caption">Approved by Dr. @apt.ApprovedBy</span>
+                                        }
+                                    </div>
+                                </td>
+                                <td class="text-right">
+                                    @if (isApproved)
+                                    {
+                                        if (hasPendingTicket)
+                                        {
+                                            <span class="badge-soft-blue">
+                                                <partial name="_Icon" model='("file-text", "icon-3xs")' />
+                                                <span>Ticket Pending</span>
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <button type="button"
+                                                    class="btn-ticket-outline"
+                                                    data-open-ticket-composer
+                                                    data-apt-id="@apt.Id"
+                                                    data-apt-title="@apt.Title"
+                                                    data-apt-date="@apt.DateLabel"
+                                                    data-apt-time="@apt.TimeLabel"
+                                                    data-apt-dept="@apt.DeptCode"
+                                                    data-apt-day="@apt.DayIndex"
+                                                    data-apt-slot="@apt.SlotId">
+                                                <partial name="_Icon" model='("file-text", "icon-xs")' />
+                                                <span>File Ticket</span>
+                                            </button>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <form asp-controller="Appointments" asp-action="Withdraw" method="post" style="display: inline;">
+                                            <input type="hidden" name="id" value="@apt.Id" />
+                                            <button type="submit" title="Cancel pending appointment" class="btn-withdraw">
+                                                <partial name="_Icon" model='("trash", "icon-xs")' />
+                                                <span>Withdraw</span>
+                                            </button>
+                                        </form>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Inline Ticket Composer for Approved Locked Appointments -->
+    <div id="ticket-composer-panel" class="apple-glass ticket-composer-card hidden">
+        <div class="ticket-composer-head">
+            <div>
+                <div class="ticket-composer-eyebrow">
+                    <partial name="_Icon" model='("lock", "icon-3xs")' />
+                    <span>Approved Schedule Change Ticket</span>
+                </div>
+                <h3 id="ticket-composer-heading" class="ticket-composer-title"></h3>
+            </div>
+            <button type="button" id="ticket-composer-close" class="icon-btn-muted">
+                <partial name="_Icon" model='("x", "icon-sm")' />
+            </button>
+        </div>
+
+        <form asp-controller="Appointments" asp-action="FileTicket" method="post" class="ticket-composer-form">
+            <input type="hidden" name="appointmentId" id="ticket-apt-id" />
+            <input type="hidden" name="requestType" id="ticket-request-type" value="Reschedule" />
+
+            <div class="ticket-composer-grid">
+                <div>
+                    <label class="ticket-field-label">Request Type</label>
+                    <div class="ticket-type-toggle">
+                        <button type="button" class="ticket-type-btn is-active" data-ticket-type="Reschedule">Reschedule</button>
+                        <button type="button" class="ticket-type-btn" data-ticket-type="Cancel">Cancel</button>
+                    </div>
+                </div>
+
+                <div data-reschedule-fields>
+                    <label class="ticket-field-label" for="ticket-day-select">Preferred Day</label>
+                    <select id="ticket-day-select" name="requestedDayIndex" class="ticket-select">
+                        @foreach (var d in Model.WeekDays)
+                        {
+                            <option value="@d.Index">@d.ShortDate, 2026</option>
+                        }
+                    </select>
+                </div>
+
+                <div data-reschedule-fields>
+                    <label class="ticket-field-label" for="ticket-slot-select">Requested Clinic Slot</label>
+                    <select id="ticket-slot-select" name="requestedSlotId" class="ticket-select"></select>
+                </div>
+            </div>
+
+            <div>
+                <label class="ticket-field-label" for="ticket-reason-input">Reason for Schedule Change</label>
+                <div class="ticket-submit-row">
+                    <input id="ticket-reason-input"
+                           name="reason"
+                           type="text"
+                           required
+                           placeholder="Explain why you need to modify this approved visit..."
+                           class="ticket-reason-input" />
+                    <button type="submit" class="btn-submit-ticket">Submit Ticket for Approval</button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- Filed Tickets Status List -->
+    <div class="apple-glass tickets-list-card">
+        <div class="tickets-list-head">
+            <div>
+                <h2 class="card-heading-sm">Schedule Change Tickets (@Model.Tickets.Count)</h2>
+                <p class="card-subtext-xs">Once an appointment is approved, changes require an admin-approved ticket.</p>
+            </div>
+            @if (firstConfirmed is not null)
+            {
+                <button type="button"
+                        class="btn-soft-blue-sm"
+                        data-open-ticket-composer
+                        data-apt-id="@firstConfirmed.Id"
+                        data-apt-title="@firstConfirmed.Title"
+                        data-apt-date="@firstConfirmed.DateLabel"
+                        data-apt-time="@firstConfirmed.TimeLabel"
+                        data-apt-dept="@firstConfirmed.DeptCode"
+                        data-apt-day="@firstConfirmed.DayIndex"
+                        data-apt-slot="@firstConfirmed.SlotId">
+                    + New Change Ticket
+                </button>
+            }
+        </div>
+
+        @if (Model.Tickets.Count == 0)
+        {
+            <p class="text-muted-xs">No schedule change tickets filed yet.</p>
+        }
+        else
+        {
+            <div class="tickets-rows">
+                @foreach (var tkt in Model.Tickets)
+                {
+                    <div class="ticket-row">
+                        <div class="ticket-row-left">
+                            <div class="ticket-meta-top">
+                                <span class="ticket-id">@tkt.Id</span>
+                                <span class="ticket-type-label">@tkt.RequestType · @tkt.AppointmentTitle</span>
+                                <span class="ticket-created-at">@tkt.CreatedAt</span>
+                            </div>
+                            <p class="ticket-requested">
+                                Requested: <strong>@tkt.RequestedSummary</strong> — &ldquo;@tkt.Reason&rdquo;
+                            </p>
+                            @if (!string.IsNullOrEmpty(tkt.AdminNote))
+                            {
+                                <p class="ticket-admin-note">
+                                    Admin response: @tkt.AdminNote @(tkt.Automated ? "(Auto-processed)" : "")
+                                </p>
+                            }
+                        </div>
+
+                        <div class="ticket-row-right">
+                            <span class="status-pill @(tkt.Status == "Approved" ? "is-emerald" : tkt.Status == "Declined" ? "is-red" : "is-amber")">
+                                @tkt.Status
+                            </span>
+                            @if (!string.IsNullOrEmpty(tkt.ApprovedBy))
+                            {
+                                <span class="approved-by-sub">
+                                    @(tkt.Status == "Declined" ? $"Reviewed by Dr. {tkt.ApprovedBy}" : $"Approved by Dr. {tkt.ApprovedBy}")
+                                </span>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>

@@ -1,0 +1,195 @@
+@using System.Text.Json
+@model ScheduleModalViewModel
+@{
+    var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    var payload = new
+    {
+        initialDayIndex = Model.InitialDayIndex,
+        isAdminMode = Model.IsAdminMode,
+        patientName = Model.PatientName,
+        weekDays = Model.WeekDays,
+        doctors = Model.Doctors,
+        departments = Model.Departments,
+        availableSlots = Model.AvailableSlots.Select(r => new
+        {
+            slotId = r.Slot.SlotId,
+            deptCode = r.Slot.DeptCode,
+            deptName = r.Slot.DeptName,
+            doctorName = r.DoctorName,
+            dayIndex = r.DayIndex,
+            startMins = r.Slot.StartMins,
+            durationMins = r.Slot.DurationMins,
+            timeLabel = r.Slot.TimeLabel,
+            compactTimeRange = r.CompactTimeRange,
+            session = r.Session
+        })
+    };
+    var returnUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
+}
+
+<script type="application/json" id="schedule-modal-data">@Html.Raw(JsonSerializer.Serialize(payload, jsonOptions))</script>
+
+<!-- Hidden Anti-Forgery + Booking Forms submitted cleanly to MVC Controllers -->
+<form id="modal-single-slot-form" asp-controller="Schedule" asp-action="BookSingleSlot" method="post" class="hidden">
+    <input type="hidden" name="slotId" id="modal-single-slot-id" />
+    <input type="hidden" name="dayIndex" id="modal-single-day-index" />
+    <input type="hidden" name="arrivalMins" id="modal-single-arrival-mins" value="480" />
+    <input type="hidden" name="returnUrl" value="@returnUrl" />
+</form>
+
+<form id="modal-itinerary-form" asp-controller="Schedule" asp-action="BookItinerary" method="post" class="hidden">
+    <input type="hidden" name="dayIndex" id="modal-itinerary-day-index" />
+    <input type="hidden" name="returnUrl" value="@returnUrl" />
+    <div id="modal-itinerary-inputs"></div>
+</form>
+
+<div id="schedule-modal-backdrop"
+     class="modal-backdrop hidden"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="schedule-modal-title"
+     data-schedule-modal>
+    <div class="schedule-modal-sheet" data-schedule-sheet>
+        <div class="modal-orb modal-orb-top" aria-hidden="true"></div>
+        <div class="modal-orb modal-orb-bottom" aria-hidden="true"></div>
+
+        <div class="schedule-modal-body">
+            <!-- Header + Segmented Apple Control -->
+            <div class="schedule-modal-header">
+                <div>
+                    <h2 id="schedule-modal-title" class="modal-title-lg">Schedule your appointment</h2>
+                    <p class="modal-subtitle-sm">
+                        Pick a clinic department or attending doctor, then select a date &amp; slot.
+                    </p>
+                </div>
+
+                <div class="schedule-modal-header-right">
+                    <div class="segmented-control" role="tablist">
+                        <button type="button" class="segment-btn is-active" data-modal-view="slots">Slots</button>
+                        <button type="button" class="segment-btn" data-modal-view="doctors">By Doctor</button>
+                        <button type="button" class="segment-btn" data-modal-view="optimal">Optimal Plan</button>
+                    </div>
+                    <button type="button" class="modal-close-circle" data-close-schedule-modal aria-label="Close modal">
+                        <partial name="_Icon" model='("x", "icon-sm")' />
+                    </button>
+                </div>
+            </div>
+
+            <!-- Service Department Selector Glass Group -->
+            <div class="modal-filter-stack">
+                <div class="modal-search-bar">
+                    <partial name="_Icon" model='("search", "icon-sm text-slate-400 shrink-0")' />
+                    <input type="text"
+                           id="modal-search-input"
+                           placeholder="Click the service department you need or search by doctor..."
+                           class="modal-search-input" />
+                    <button type="button" id="modal-search-clear" class="modal-clear-btn hidden">Clear</button>
+                    <div class="modal-divider-v"></div>
+                    <button type="button"
+                            id="modal-dept-toggle"
+                            aria-expanded="false"
+                            aria-label="Toggle service departments"
+                            class="modal-dept-toggle">
+                        <span id="modal-dept-toggle-label">Departments</span>
+                        <span id="modal-dept-chevron-down"><partial name="_Icon" model='("chevron-down", "icon-sm")' /></span>
+                        <span id="modal-dept-chevron-up" class="hidden"><partial name="_Icon" model='("chevron-up", "icon-sm")' /></span>
+                    </button>
+                </div>
+
+                <!-- Translucent Blue Glass Department Strip (untoggled by default) -->
+                <div id="modal-dept-strip" class="modal-dept-strip hidden">
+                    <div id="modal-dept-pills" class="modal-dept-pills"></div>
+                    <button type="button" id="modal-auto-optimize-btn" class="btn-blue-gloss-sm hidden">
+                        <partial name="_Icon" model='("sparkles", "icon-xs")' />
+                        <span id="modal-auto-optimize-label">Auto-Optimize</span>
+                    </button>
+                </div>
+
+                <!-- Single-Row Date / Arrival / Doctor Filter Pills -->
+                <div class="modal-subfilters-row">
+                    <div class="modal-filter-pills">
+                        <div class="glass-select-pill">
+                            <partial name="_Icon" model='("calendar", "icon-xs text-apple-blue")' />
+                            <select id="modal-day-select" aria-label="Primary visit date" class="pill-select">
+                                @foreach (var d in Model.WeekDays)
+                                {
+                                    <option value="@d.Index">@d.FullDate</option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="glass-select-pill">
+                            <partial name="_Icon" model='("clock", "icon-xs text-apple-blue")' />
+                            <div class="quick-arrival-group">
+                                <button type="button" class="quick-arrival-btn is-active" data-arrival-mins="480">8:00 AM</button>
+                                <button type="button" class="quick-arrival-btn" data-arrival-mins="530">8:50 AM</button>
+                                <button type="button" class="quick-arrival-btn" data-arrival-mins="780">1:00 PM</button>
+                            </div>
+                            <input type="time" id="modal-arrival-input" aria-label="Arrival time" value="08:00" class="pill-time-input tabular-nums" />
+                        </div>
+
+                        <div class="glass-select-pill">
+                            <partial name="_Icon" model='("stethoscope", "icon-xs text-apple-blue")' />
+                            <select id="modal-doctor-select" aria-label="Filter by available doctor" class="pill-select pill-select-doc">
+                                <option value="ALL">All Available Doctors</option>
+                                @foreach (var doc in Model.Doctors)
+                                {
+                                    <option value="@doc.Name">@doc.Name</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="modal-reorder-sequence" class="modal-reorder-row hidden"></div>
+                </div>
+            </div>
+
+            <div id="modal-feedback-banner" class="alert-emerald hidden">
+                <div class="alert-inner">
+                    <partial name="_Icon" model='("check-circle", "icon-sm shrink-0 text-emerald-600")' />
+                    <span id="modal-feedback-text"></span>
+                </div>
+                <button type="button" id="modal-feedback-close" class="alert-close-btn">
+                    <partial name="_Icon" model='("x", "icon-sm")' />
+                </button>
+            </div>
+
+            <!-- Main 2-Column Workspace -->
+            <div class="modal-two-col">
+                <!-- LEFT COLUMN -->
+                <div class="modal-col-left">
+                    <div class="modal-col-header">
+                        <h3 id="modal-left-heading" class="modal-section-heading">Slot Available</h3>
+                        <button type="button" id="modal-clear-doctor-badge" class="doctor-clear-pill hidden">
+                            <span id="modal-clear-doctor-name"></span>
+                            <partial name="_Icon" model='("x", "icon-3xs")' />
+                        </button>
+                    </div>
+
+                    <div id="modal-left-content"></div>
+                </div>
+
+                <!-- RIGHT COLUMN: Apple Liquid Glass ALGORITHM INFO Card -->
+                <div class="modal-col-right">
+                    <div class="apple-glass algo-card">
+                        <div class="algo-card-top">
+                            <div class="algo-header">
+                                <span id="modal-algo-title" class="algo-title">ALGORITHM INFO · MON 23</span>
+                                <button type="button" id="modal-proof-toggle" aria-expanded="false" class="proof-toggle-btn hidden">
+                                    <partial name="_Icon" model='("info", "icon-xs")' />
+                                    <span id="modal-proof-toggle-label">Proof</span>
+                                </button>
+                            </div>
+                            <div id="modal-algo-body"></div>
+                        </div>
+
+                        <div class="algo-card-actions">
+                            <button type="button" id="modal-submit-optimal-btn" class="btn-white-pill hidden"></button>
+                            <button type="button" data-close-schedule-modal class="btn-blue-gloss-lg">Exit</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

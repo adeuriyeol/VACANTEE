@@ -1,0 +1,145 @@
+@model QueueViewModel
+@{
+    ViewData["Title"] = "Queue — vacanTEE";
+    var returnUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
+}
+
+<div class="page-stack-lg">
+    <!-- Header Row -->
+    <div class="page-header-row">
+        <div>
+            <h1 class="page-title">Queue</h1>
+            <p class="page-subtitle">A calmer arrival, from check-in to your consultation.</p>
+        </div>
+
+        <div class="header-actions-wrap">
+            @if (Model.QueueState.AutoAdvanceEnabled)
+            {
+                <span class="live-auto-pill">Auto-Queue Live (@(Model.QueueState.IntervalSeconds)s)</span>
+            }
+            @if (Model.NextConfirmed is not null && !Model.IsCheckedIn)
+            {
+                <form asp-controller="Queue" asp-action="CheckIn" method="post">
+                    <input type="hidden" name="id" value="@Model.NextConfirmed.Id" />
+                    <input type="hidden" name="returnUrl" value="@returnUrl" />
+                    <button type="submit" class="btn-apple-primary-sm">Check In Now</button>
+                </form>
+            }
+            <button type="button"
+                    id="toggle-ds2-tests-btn"
+                    aria-expanded="false"
+                    aria-label="Toggle Discrete Structures 2 Engine Verification"
+                    title="Inspect Discrete Structures 2 verification tests"
+                    class="info-circle-btn apple-glass">
+                <partial name="_Icon" model='("info", "icon-sm")' />
+            </button>
+        </div>
+    </div>
+
+    <!-- Main 2-Card Hero Grid -->
+    <div class="queue-hero-grid" data-live-queue-root data-auto-enabled="@Model.QueueState.AutoAdvanceEnabled.ToString().ToLowerInvariant()">
+        <div class="apple-glass queue-counter-card">
+            <span class="queue-card-eyebrow">On-Queue</span>
+            <div id="queue-now-serving" class="queue-big-num is-blue tabular-nums">@Model.QueueState.NowServing</div>
+            <span id="queue-wait-subtext" class="queue-card-subtext tabular-nums">
+                @(Model.QueueState.TotalIssued == 0
+                    ? "Queue idle — no active tickets"
+                    : Model.PatientsAhead == 0
+                        ? "Now serving active ticket"
+                        : $"{Model.PatientsAhead} ahead · ~{Model.EstimatedWaitMins} mins est. wait")
+            </span>
+        </div>
+
+        <div class="apple-blue-glass queue-status-card">
+            <div class="queue-status-top">
+                <span class="queue-status-eyebrow">Your status</span>
+                <span class="preview-pill">@(Model.IsCheckedIn ? "Checked In" : "Awaiting Arrival")</span>
+            </div>
+
+            <div class="queue-status-mid">
+                <div id="queue-total-issued" class="queue-big-num is-white tabular-nums">@Model.QueueState.TotalIssued</div>
+                <div class="queue-mid-divider"></div>
+                <div>
+                    <div class="queue-next-label">Next visit</div>
+                    @if (Model.NextConfirmed is not null)
+                    {
+                        var formattedDate = Model.NextConfirmed.DateLabel
+                            .Replace("Mon,", "Monday,")
+                            .Replace("Tue,", "Tuesday,");
+                        <div class="queue-next-time">@formattedDate · @Model.NextConfirmed.TimeLabel</div>
+                    }
+                    else
+                    {
+                        <button type="button" data-open-schedule-modal="0" class="queue-book-link">Book a clinic slot →</button>
+                    }
+                </div>
+            </div>
+
+            <div class="queue-status-foot">
+                @(Model.NextConfirmed is not null
+                    ? $"{Model.NextConfirmed.Title} with {Model.NextConfirmed.PersonInCharge}"
+                    : "No active check-in scheduled")
+            </div>
+        </div>
+    </div>
+
+    <!-- Expandable DS2 Verification Suite -->
+    <div id="ds2-verification-panel" class="apple-glass ds2-tests-card hidden">
+        <div class="ds2-tests-header">
+            <div>
+                <h2 class="card-heading-sm">vacanTEE_DS2 Repository Verification (HomeController.Test)</h2>
+                <p class="card-subtext-xs">
+                    Demonstrating FCP, Permutations &amp; Combinations, Recursive Definitions &amp; Structural Induction, and Mathematical Induction
+                </p>
+            </div>
+            <div class="ds2-tests-controls">
+                <div class="filter-pill-group">
+                    <button type="button" data-test-tab="cards" class="filter-pill-btn is-active">Test Cases</button>
+                    <button type="button" data-test-tab="console" class="filter-pill-btn">/Home/Test Output</button>
+                </div>
+                <button type="button" id="rerun-ds2-tests-btn" class="btn-glass-xs">
+                    <partial name="_Icon" model='("refresh", "icon-xs")' />
+                    <span>Re-run Tests</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="ds2-tests-cards-view" class="ds2-tests-rows">
+            @foreach (var tc in Model.TestResults)
+            {
+                <div class="ds2-test-row">
+                    <div>
+                        <div class="ds2-test-title-row">
+                            <span class="ds2-pass-badge">
+                                <partial name="_Icon" model='("check-circle", "icon-xs")' />
+                                <span>@(tc.Passed ? "PASS" : "FAIL")</span>
+                            </span>
+                            <span class="ds2-test-id">@tc.Id</span>
+                            <span class="ds2-test-name">@tc.Name</span>
+                        </div>
+                        <p class="ds2-test-formula">
+                            @(tc.Status == "ERROR"
+                                ? $"Guard: {tc.ErrorMessage}"
+                                : $"{tc.FcpCalculation} | {tc.PermutationCalculation} | {tc.CombinationCalculation}")
+                        </p>
+                    </div>
+
+                    @if (tc.Engine2Status == "SUCCESS")
+                    {
+                        <div class="ds2-test-wait tabular-nums">Wait W_r = @tc.TotalWaitMins mins</div>
+                    }
+                </div>
+            }
+        </div>
+
+        <pre id="ds2-tests-console-view" class="ds2-console-output hidden">Loading /Home/Test output...</pre>
+
+        <div class="ds2-tests-footer">
+            <span>Want to schedule with the DS2 optimizer?</span>
+            <button type="button" data-open-schedule-modal="0" class="link-blue-sm" style="display: inline-flex; align-items: center; gap: 0.25rem;">
+                <partial name="_Icon" model='("play", "icon-3xs")' />
+                <span>Open Schedule Optimizer</span>
+            </button>
+        </div>
+    </div>
+</div>

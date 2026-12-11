@@ -3,19 +3,77 @@ using System.Diagnostics;
 using vacanTEE_DS2.Models;
 using vacanTEE_DS2.Engines;
 using vacanTEE_DS2.Data;
+using vacanTEE_DS2.Services;
+using vacanTEE_DS2.ViewModels;
 
 namespace vacanTEE_DS2.Controllers
 {
     public class HomeController : Controller
     {
+        private readonly ClinicStateStore _store;
+
+        public HomeController(ClinicStateStore store)
+        {
+            _store = store;
+        }
+
         public IActionResult Index()
         {
-            return View();
+            var user = SessionAuthHelper.GetCurrentUser(HttpContext.Session);
+            if (user is null)
+            {
+                return RedirectToAction("Login", "Account");
+            }
+
+            if (user.Role == "Admin")
+            {
+                return RedirectToAction("Index", "Admin", new { section = "overview" });
+            }
+
+            var appointments = _store.GetAppointments();
+            var sorted = appointments
+                .OrderBy(a => a.DayIndex)
+                .ThenBy(a => a.StartMins)
+                .ToList();
+
+            var nextUp = sorted.FirstOrDefault(a => a.Status == "Confirmed") ?? sorted.FirstOrDefault();
+
+            var prepTips = sorted
+                .Where(a => !string.IsNullOrEmpty(a.DeptCode) && ClinicCatalogService.Departments.ContainsKey(a.DeptCode!))
+                .Select(a => ClinicCatalogService.Departments[a.DeptCode!].PrepInstruction)
+                .Distinct()
+                .Take(3)
+                .ToList();
+
+            if (prepTips.Count == 0)
+            {
+                prepTips =
+                [
+                    "Bring a valid ID and any relevant medical records.",
+                    "Check with your clinic for test-specific instructions.",
+                    "Arrive 15 minutes before your scheduled time."
+                ];
+            }
+
+            var vm = new HomeViewModel
+            {
+                Shell = SessionAuthHelper.BuildShell(user, _store, "home"),
+                FirstName = user.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "Patient",
+                UpcomingCount = appointments.Count,
+                ConfirmedCount = appointments.Count(a => a.Status == "Confirmed"),
+                PendingCount = appointments.Count(a => a.Status == "Pending"),
+                SortedUpcoming = sorted,
+                NextUp = nextUp,
+                CheckedInIds = _store.GetCheckedInIds(),
+                PrepTips = prepTips
+            };
+
+            return View(vm);
         }
 
         public IActionResult Privacy()
         {
-            return View();
+            return View(PrivacyPolicyViewModel.CreateDefault());
         }
 
         [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
