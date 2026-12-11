@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Plus } from 'lucide-react';
 import { DEPARTMENTS } from '../engine/clinicMockData';
 import type { ClinicSlot } from '../engine/types';
@@ -61,7 +61,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
+          <motion.button
+            whileTap={{ scale: 0.97 }}
             type="button"
             onClick={() => setShowOpenOverlay((v) => !v)}
             className={`px-4 py-2 text-[13px] font-semibold rounded-2xl border transition-colors cursor-pointer ${
@@ -71,7 +72,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
             }`}
           >
             {showOpenOverlay ? 'Hide Open OPD Slots' : `Show Open Slots (${availableSlots.length})`}
-          </button>
+          </motion.button>
 
           <motion.button
             whileHover={{ y: -1, scale: 1.01 }}
@@ -93,27 +94,35 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
           November 23–29, 2026
         </div>
 
-        <div className="inline-flex p-0.5 bg-white/70 border border-white rounded-xl text-[11px] font-semibold shadow-2xs">
+        <div className="inline-flex p-1 bg-white/75 backdrop-blur-md border border-white rounded-2xl text-[11px] font-semibold shadow-2xs">
           {(
             [
               { id: 'all', label: 'All Day' },
               { id: 'morning', label: 'Morning OPD' },
               { id: 'afternoon', label: 'Afternoon OPD' },
             ] as const
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setSessionFilter(f.id)}
-              className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
-                sessionFilter === f.id
-                  ? 'bg-[#0A7AFF] text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
+          ).map((f) => {
+            const active = sessionFilter === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setSessionFilter(f.id)}
+                className={`relative px-3.5 py-1.5 rounded-xl transition-colors cursor-pointer ${
+                  active ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {active && (
+                  <motion.div
+                    layoutId="scheduleSessionPill"
+                    transition={SPRING}
+                    className="absolute inset-0 bg-[#0A7AFF] rounded-xl shadow-[0_4px_12px_-3px_rgba(10,122,255,0.45)]"
+                  />
+                )}
+                <span className="relative z-10">{f.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -194,33 +203,39 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                   })}
 
                   {/* Optional Open OPD Slots Reference Overlay matching that specific day */}
-                  {showOpenOverlay &&
-                    availableSlots
-                      .filter(
-                        (s) =>
-                          (s.dayIndex ?? 0) === day.index &&
-                          !bookedSlotIds.has(s.slotId),
-                      )
-                      .map((slot) => {
-                        const topPct =
-                          ((slot.startMins - GRID_START_MINS) / GRID_SPAN) * 100;
-                        const heightPct = Math.max(
-                          7,
-                          (slot.durationMins / GRID_SPAN) * 100,
-                        );
-                        return (
-                          <button
-                            key={`open-${slot.slotId}`}
-                            type="button"
-                            onClick={() => onOpenAddSchedule(day.index)}
-                            style={{ top: `${topPct}%`, height: `${heightPct}%` }}
-                            title={`Open: ${slot.slotId} (${slot.timeLabel}) · ${slot.doctorName}`}
-                            className="absolute left-1.5 right-1.5 rounded-lg border border-dashed border-blue-300 bg-blue-50/40 text-[11px] font-medium text-blue-700 px-1.5 truncate text-left hover:bg-blue-50 cursor-pointer"
-                          >
-                            {DEPARTMENTS[slot.deptCode]?.shortName ?? slot.deptCode}
-                          </button>
-                        );
-                      })}
+                  <AnimatePresence>
+                    {showOpenOverlay &&
+                      availableSlots
+                        .filter(
+                          (s) =>
+                            (s.dayIndex ?? 0) === day.index &&
+                            !bookedSlotIds.has(s.slotId),
+                        )
+                        .map((slot, idx) => {
+                          const topPct =
+                            ((slot.startMins - GRID_START_MINS) / GRID_SPAN) * 100;
+                          const heightPct = Math.max(
+                            7,
+                            (slot.durationMins / GRID_SPAN) * 100,
+                          );
+                          return (
+                            <motion.button
+                              key={`open-${slot.slotId}`}
+                              initial={{ opacity: 0, scale: 0.92 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={{ opacity: 0, scale: 0.92 }}
+                              transition={{ ...SPRING, delay: Math.min(idx * 0.015, 0.15) }}
+                              type="button"
+                              onClick={() => onOpenAddSchedule(day.index)}
+                              style={{ top: `${topPct}%`, height: `${heightPct}%` }}
+                              title={`Open: ${slot.slotId} (${slot.timeLabel}) · ${slot.doctorName}`}
+                              className="absolute left-1.5 right-1.5 rounded-lg border border-dashed border-blue-300 bg-blue-50/55 text-[11px] font-medium text-blue-700 px-1.5 truncate text-left hover:bg-blue-100/70 transition-colors cursor-pointer"
+                            >
+                              {DEPARTMENTS[slot.deptCode]?.shortName ?? slot.deptCode}
+                            </motion.button>
+                          );
+                        })}
+                  </AnimatePresence>
 
                   {dayAppointments.map((apt, idx) => {
                     const clampedStart = Math.max(

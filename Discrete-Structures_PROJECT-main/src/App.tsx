@@ -732,11 +732,11 @@ export default function App() {
             transition={{ duration: 0.28 }}
             className="min-h-screen flex relative overflow-x-hidden bg-gradient-to-br from-[#F7FAFF] via-[#ECF2FC] to-[#F5F8FF] text-slate-900"
           >
-            <div className="pointer-events-none fixed -top-40 right-[8%] w-[460px] h-[460px] rounded-full bg-blue-200/25 blur-3xl" />
-            <div className="pointer-events-none fixed bottom-0 left-[22%] w-[400px] h-[400px] rounded-full bg-sky-200/20 blur-3xl" />
+            <div className="pointer-events-none fixed -top-40 right-[8%] w-[460px] h-[460px] rounded-full bg-blue-200/30 blur-3xl animate-orb-slow" />
+            <div className="pointer-events-none fixed bottom-0 left-[22%] w-[400px] h-[400px] rounded-full bg-sky-200/25 blur-3xl animate-orb-reverse" />
 
             {/* Mobile Frosted Header Bar */}
-            <div className="lg:hidden fixed top-0 left-0 right-0 h-14 bg-white/75 backdrop-blur-xl border-b border-white/80 px-4 flex items-center justify-between z-40">
+            <div className="lg:hidden fixed top-0 left-0 right-0 h-14 bg-white/75 backdrop-blur-2xl border-b border-white/85 shadow-[0_4px_20px_-8px_rgba(15,23,42,0.08)] px-4 flex items-center justify-between z-40">
               <span className="text-lg font-bold tracking-tight text-slate-900">
                 vacanTEE
               </span>
@@ -751,7 +751,7 @@ export default function App() {
                   type="button"
                   onClick={() => setMobileMenuOpen((v) => !v)}
                   aria-label="Toggle navigation"
-                  className="p-2 text-slate-600 hover:text-slate-900 rounded-xl cursor-pointer"
+                  className="p-2 text-slate-600 hover:text-slate-900 rounded-xl transition-colors cursor-pointer"
                 >
                   {mobileMenuOpen ? (
                     <X className="w-5 h-5" />
@@ -762,16 +762,22 @@ export default function App() {
               </div>
             </div>
 
-            {mobileMenuOpen && (
-              <div
-                className="lg:hidden fixed inset-0 bg-slate-900/20 backdrop-blur-xs z-30"
-                onClick={() => setMobileMenuOpen(false)}
-              />
-            )}
+            <AnimatePresence>
+              {mobileMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className="lg:hidden fixed inset-0 bg-slate-900/20 backdrop-blur-xs z-30"
+                  onClick={() => setMobileMenuOpen(false)}
+                />
+              )}
+            </AnimatePresence>
 
             {/* Left Frosted Sidebar */}
             <aside
-              className={`fixed lg:sticky top-0 left-0 z-40 h-screen w-[232px] shrink-0 bg-white/55 backdrop-blur-2xl border-r border-white/80 shadow-[4px_0_24px_-12px_rgba(15,23,42,0.06)] flex flex-col justify-between p-5 transition-transform duration-200 ${
+              className={`fixed lg:sticky top-0 left-0 z-40 h-screen w-[232px] shrink-0 bg-white/62 backdrop-blur-2xl border-r border-white/85 shadow-[4px_0_28px_-12px_rgba(15,23,42,0.07)] flex flex-col justify-between p-5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 mobileMenuOpen
                   ? 'translate-x-0'
                   : '-translate-x-full lg:translate-x-0'

@@ -169,7 +169,7 @@
                                 <input type="checkbox" name="rememberMe" value="true" @(Model.RememberMe ? "checked" : "") class="apple-checkbox" />
                                 <span>Remember me</span>
                             </label>
-                            <button type="button" data-forgot-password class="link-blue-sm">Forgot password?</button>
+                            <button type="button" data-forgot-password data-forgot-url="@Url.Action("ForgotPassword", "Account")" class="link-blue-sm">Forgot password?</button>
                         </div>
 
                         <button type="submit" id="auth-submit-btn" class="btn-primary-pill">

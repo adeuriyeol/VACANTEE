@@ -12,6 +12,8 @@ builder.Services.AddSession(options =>
     options.Cookie.IsEssential = true;
 });
 
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton<EmailNotificationService>();
 builder.Services.AddSingleton<ClinicStateStore>();
 builder.Services.AddScoped<ScheduleCoordinatorService>();
 

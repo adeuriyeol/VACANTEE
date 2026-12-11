@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using vacanTEE_DS2.Data;
 using vacanTEE_DS2.Models;
 
@@ -9,8 +11,18 @@ namespace vacanTEE_DS2.Services;
 /// </summary>
 public class ClinicStateStore
 {
+    private sealed class PasswordResetChallenge
+    {
+        public string Email { get; init; } = string.Empty;
+        public byte[] CodeHash { get; init; } = [];
+        public byte[] TokenHash { get; init; } = [];
+        public DateTime ExpiresAtUtc { get; init; }
+        public int Attempts { get; set; }
+    }
+
     private readonly object _lock = new();
     private readonly List<RegisteredPatientAccount> _accounts = new();
+    private readonly Dictionary<string, PasswordResetChallenge> _resetChallenges = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<PatientAppointment> _appointments = new();
     private readonly List<ScheduleTicket> _tickets = new();
     private readonly List<ClinicNotification> _notifications = new();
@@ -49,12 +61,119 @@ public class ClinicStateStore
             {
                 Name = derivedName,
                 Email = trimmedEmail,
-                Password = password,
+                Password = HashPassword(password),
                 CreatedAt = DateTime.UtcNow
             };
             _accounts.Add(account);
             return account;
         }
+    }
+
+    public bool VerifyPatientPassword(RegisteredPatientAccount account, string password)
+    {
+        if (string.IsNullOrEmpty(password)) return false;
+        if (account.Password.StartsWith("pbkdf2:", StringComparison.Ordinal))
+        {
+            var parts = account.Password.Split(':', 3);
+            if (parts.Length != 3) return false;
+            byte[] salt = Convert.FromHexString(parts[1]);
+            byte[] expected = Convert.FromHexString(parts[2]);
+            byte[] derived = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
+            return CryptographicOperations.FixedTimeEquals(derived, expected);
+        }
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(account.Password),
+            Encoding.UTF8.GetBytes(password));
+    }
+
+    public (string Code, string Token)? CreatePasswordResetChallenge(string email)
+    {
+        lock (_lock)
+        {
+            var account = _accounts.FirstOrDefault(a =>
+                string.Equals(a.Email, email.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (account is null) return null;
+
+            string code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+            string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
+            _resetChallenges[account.Email] = new PasswordResetChallenge
+            {
+                Email = account.Email,
+                CodeHash = SHA256.HashData(Encoding.UTF8.GetBytes(code)),
+                TokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(token)),
+                ExpiresAtUtc = DateTime.UtcNow.AddMinutes(15),
+                Attempts = 0
+            };
+
+            return (code, token);
+        }
+    }
+
+    public void ClearPasswordResetChallenge(string email)
+    {
+        lock (_lock)
+        {
+            _resetChallenges.Remove(email.Trim());
+        }
+    }
+
+    public (bool Success, string Message) ResetPasswordWithChallenge(
+        string email,
+        string? code,
+        string? token,
+        string newPassword)
+    {
+        lock (_lock)
+        {
+            string key = email.Trim();
+            if (!_resetChallenges.TryGetValue(key, out var challenge)
+                || challenge.ExpiresAtUtc <= DateTime.UtcNow)
+            {
+                _resetChallenges.Remove(key);
+                return (false, "Verification code or reset link is invalid or expired. Request a new email.");
+            }
+
+            if (challenge.Attempts >= 5)
+            {
+                _resetChallenges.Remove(key);
+                return (false, "Too many invalid attempts. Please request a new reset code.");
+            }
+
+            bool codeMatch = !string.IsNullOrWhiteSpace(code) && CryptographicOperations.FixedTimeEquals(
+                SHA256.HashData(Encoding.UTF8.GetBytes(code.Trim())),
+                challenge.CodeHash);
+
+            bool tokenMatch = !string.IsNullOrWhiteSpace(token) && CryptographicOperations.FixedTimeEquals(
+                SHA256.HashData(Encoding.UTF8.GetBytes(token.Trim())),
+                challenge.TokenHash);
+
+            if (!codeMatch && !tokenMatch)
+            {
+                challenge.Attempts += 1;
+                if (challenge.Attempts >= 5) _resetChallenges.Remove(key);
+                return (false, "Invalid verification code. Please check your inbox and try again.");
+            }
+
+            var account = _accounts.FirstOrDefault(a =>
+                string.Equals(a.Email, key, StringComparison.OrdinalIgnoreCase));
+            if (account is null)
+            {
+                _resetChallenges.Remove(key);
+                return (false, "No patient account found for that email address.");
+            }
+
+            account.Password = HashPassword(newPassword);
+            _resetChallenges.Remove(key);
+            return (true, "Your password has been reset. You can now log in with your new password.");
+        }
+    }
+
+    private static string HashPassword(string password)
+    {
+        byte[] salt = RandomNumberGenerator.GetBytes(16);
+        byte[] derived = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
+        return $"pbkdf2:{Convert.ToHexString(salt)}:{Convert.ToHexString(derived)}";
     }
 
     public List<PatientAppointment> GetAppointments()

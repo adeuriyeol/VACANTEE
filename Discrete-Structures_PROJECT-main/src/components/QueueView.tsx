@@ -146,9 +146,15 @@ export const QueueView: React.FC<QueueViewProps> = ({
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-10 my-auto py-2">
-            <div className="text-6xl font-bold tracking-tight tabular-nums">
+            <motion.div
+              key={queueState.totalIssued}
+              initial={{ opacity: 0.6, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={SPRING}
+              className="text-6xl font-bold tracking-tight tabular-nums"
+            >
               {queueState.totalIssued}
-            </div>
+            </motion.div>
 
             <div className="hidden sm:block w-px h-14 bg-white/25" />
 
@@ -182,15 +188,17 @@ export const QueueView: React.FC<QueueViewProps> = ({
       </div>
 
       {/* Expandable DS2 Verification Suite */}
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {showEngineTests && (
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 10 }}
+            key="ds2-panel"
+            initial={{ opacity: 0, height: 0, y: 8 }}
+            animate={{ opacity: 1, height: 'auto', y: 0 }}
+            exit={{ opacity: 0, height: 0, y: 8 }}
             transition={SPRING}
-            className="apple-glass rounded-3xl overflow-hidden"
+            className="overflow-hidden"
           >
+            <div className="apple-glass rounded-3xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200/60 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
@@ -201,29 +209,34 @@ export const QueueView: React.FC<QueueViewProps> = ({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex p-0.5 bg-slate-100 rounded-xl text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setTestViewMode('cards')}
-                    className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
-                      testViewMode === 'cards'
-                        ? 'bg-white text-[#0A7AFF] shadow-2xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    Test Cases
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTestViewMode('console')}
-                    className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
-                      testViewMode === 'console'
-                        ? 'bg-white text-[#0A7AFF] shadow-2xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    /Home/Test Output
-                  </button>
+                <div className="inline-flex p-1 bg-slate-100 rounded-xl text-xs font-semibold">
+                  {(
+                    [
+                      { id: 'cards', label: 'Test Cases' },
+                      { id: 'console', label: '/Home/Test Output' },
+                    ] as const
+                  ).map((mode) => {
+                    const active = testViewMode === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setTestViewMode(mode.id)}
+                        className={`relative px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                          active ? 'text-[#0A7AFF]' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {active && (
+                          <motion.div
+                            layoutId="queueTestTabPill"
+                            transition={SPRING}
+                            className="absolute inset-0 bg-white rounded-lg shadow-2xs"
+                          />
+                        )}
+                        <span className="relative z-10">{mode.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
                 <button
                   type="button"
@@ -290,6 +303,7 @@ export const QueueView: React.FC<QueueViewProps> = ({
                 <Play className="w-3 h-3" />
                 <span>Open Schedule Optimizer</span>
               </button>
+            </div>
             </div>
           </motion.div>
         )}

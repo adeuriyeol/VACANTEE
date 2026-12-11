@@ -8,7 +8,7 @@ export interface AuthUser {
 export interface RegisteredPatientAccount {
   name: string;
   email: string;
-  password: string;
+  password?: string;
   createdAt: string;
 }
 

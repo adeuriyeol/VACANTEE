@@ -53,6 +53,24 @@ public class AuthPageViewModel
     public PrivacyPolicyViewModel PrivacyPolicy { get; set; } = PrivacyPolicyViewModel.CreateDefault();
 }
 
+public class ForgotPasswordViewModel
+{
+    public string? Email { get; set; }
+    public string? ErrorMessage { get; set; }
+    public string? InfoMessage { get; set; }
+    public bool SmtpConfigured { get; set; } = true;
+}
+
+public class ResetPasswordViewModel
+{
+    public string? Email { get; set; }
+    public string? Code { get; set; }
+    public string? Token { get; set; }
+    public string? ErrorMessage { get; set; }
+    public string? InfoMessage { get; set; }
+    public bool HasVerifiedLink => !string.IsNullOrWhiteSpace(Token);
+}
+
 public interface IHasWorkspaceShell
 {
     WorkspaceShellViewModel Shell { get; }

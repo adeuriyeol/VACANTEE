@@ -1,14 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   Eye,
   EyeOff,
   HelpCircle,
+  KeyRound,
+  Mail,
   ShieldCheck,
   Stethoscope,
   User,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { CLINIC_DOCTORS } from '../engine/clinicMockData';
 import type { AuthUser, RegisteredPatientAccount } from '../data/appointmentsData';
@@ -39,19 +44,15 @@ function loadPatientAccounts(): RegisteredPatientAccount[] {
 
 function savePatientAccounts(accounts: RegisteredPatientAccount[]): void {
   try {
-    localStorage.setItem(PATIENT_ACCOUNTS_KEY, JSON.stringify(accounts));
+    const sanitized = accounts.map(({ name, email, createdAt }) => ({
+      name,
+      email,
+      createdAt,
+    }));
+    localStorage.setItem(PATIENT_ACCOUNTS_KEY, JSON.stringify(sanitized));
   } catch {
     // ignore storage quota errors
   }
-}
-
-function deriveNameFromEmail(email: string): string {
-  const local = email.split('@')[0]?.trim() || 'Patient';
-  return local
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
 }
 
 export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
@@ -67,12 +68,78 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
 
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [rememberMe, setRememberMe] = useState<boolean>(true);
+  const [authSubmitting, setAuthSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [offerCreateAccount, setOfferCreateAccount] = useState<boolean>(false);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [privacyOpen, setPrivacyOpen] = useState<boolean>(false);
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  // Password Reset Modal State
+  const [resetOpen, setResetOpen] = useState<boolean>(false);
+  const [resetStep, setResetStep] = useState<'request' | 'verify'>('request');
+  const [resetEmail, setResetEmail] = useState<string>('');
+  const [resetCode, setResetCode] = useState<string>('');
+  const [resetToken, setResetToken] = useState<string>('');
+  const [newPassword, setNewPassword] = useState<string>('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState<string>('');
+  const [showNewPassword, setShowNewPassword] = useState<boolean>(false);
+  const [resetBusy, setResetBusy] = useState<boolean>(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetInfo, setResetInfo] = useState<string | null>(null);
+  const [smtpConfigured, setSmtpConfigured] = useState<boolean>(true);
+
+  useEffect(() => {
+    // Migrate any legacy plaintext localStorage accounts into hashed server auth store
+    const legacy = loadPatientAccounts();
+    const withPasswords = legacy.filter(
+      (acc) => typeof acc.password === 'string' && acc.password.length >= 4,
+    );
+    if (withPasswords.length > 0) {
+      Promise.all(
+        withPasswords.map((acc) =>
+          fetch('/api/auth/sync-legacy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: acc.name,
+              email: acc.email,
+              password: acc.password,
+            }),
+          }).catch(() => undefined),
+        ),
+      ).finally(() => {
+        savePatientAccounts(legacy);
+      });
+    }
+
+    // Check email delivery status
+    fetch('/api/auth/email-status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.configured === 'boolean') {
+          setSmtpConfigured(data.configured);
+        }
+      })
+      .catch(() => undefined);
+
+    // Handle direct email reset link (?resetToken=...&email=...)
+    const params = new URLSearchParams(window.location.search);
+    const urlToken = params.get('resetToken');
+    const urlEmail = params.get('email');
+    if (urlToken && urlEmail) {
+      setRole('Patient');
+      setMode('login');
+      setEmail(urlEmail);
+      setResetEmail(urlEmail);
+      setResetToken(urlToken);
+      setResetStep('verify');
+      setResetInfo('Reset link detected. Choose your new password below.');
+      setResetOpen(true);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
@@ -110,38 +177,35 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
       return;
     }
 
-    // Patient login: check registered accounts in localStorage
-    const accounts = loadPatientAccounts();
-    const matched = accounts.find(
-      (acc) => acc.email.toLowerCase() === trimmedEmail.toLowerCase(),
-    );
+    setAuthSubmitting(true);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: trimmedEmail,
+          password,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
 
-    if (!matched) {
-      setErrorMsg(
-        accounts.length === 0
-          ? `No patient accounts exist yet for ${trimmedEmail}. Please create an account first.`
-          : `No patient account found for ${trimmedEmail}. Please create an account first.`,
-      );
-      setOfferCreateAccount(true);
-      return;
+      if (!res.ok || !data?.ok || !data?.user) {
+        setErrorMsg(data?.error || 'Unable to log in. Please try again.');
+        if (data?.notFound) {
+          setOfferCreateAccount(true);
+        }
+        return;
+      }
+
+      onAuthenticate(data.user, rememberMe);
+    } catch {
+      setErrorMsg('Network error while signing in. Please try again.');
+    } finally {
+      setAuthSubmitting(false);
     }
-
-    if (matched.password !== password) {
-      setErrorMsg('Incorrect password. Please try again.');
-      return;
-    }
-
-    onAuthenticate(
-      {
-        name: matched.name,
-        email: matched.email,
-        role: 'Patient',
-      },
-      rememberMe,
-    );
   };
 
-  const handleRegisterSubmit = (e: React.FormEvent) => {
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
@@ -160,48 +224,164 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
       return;
     }
 
-    const accounts = loadPatientAccounts();
-    const alreadyExists = accounts.some(
-      (acc) => acc.email.toLowerCase() === trimmedEmail.toLowerCase(),
-    );
+    setAuthSubmitting(true);
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: trimmedName,
+          email: trimmedEmail,
+          password,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
 
-    if (alreadyExists) {
-      setErrorMsg(
-        'An account with this email already exists. Please switch to Log in.',
+      if (!res.ok || !data?.ok || !data?.user) {
+        setErrorMsg(data?.error || 'Unable to create your account.');
+        return;
+      }
+
+      const existing = loadPatientAccounts().filter(
+        (acc) => acc.email.toLowerCase() !== trimmedEmail.toLowerCase(),
       );
-      return;
+      savePatientAccounts([
+        ...existing,
+        {
+          name: data.user.name,
+          email: data.user.email,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+
+      onAuthenticate(data.user, rememberMe);
+    } catch {
+      setErrorMsg('Network error while creating account. Please try again.');
+    } finally {
+      setAuthSubmitting(false);
     }
-
-    const accountName = trimmedName || deriveNameFromEmail(trimmedEmail);
-    const newAccount: RegisteredPatientAccount = {
-      name: accountName,
-      email: trimmedEmail,
-      password,
-      createdAt: new Date().toISOString(),
-    };
-
-    savePatientAccounts([...accounts, newAccount]);
-
-    onAuthenticate(
-      {
-        name: newAccount.name,
-        email: newAccount.email,
-        role: 'Patient',
-      },
-      rememberMe,
-    );
   };
 
   const handleForgotPassword = () => {
     setErrorMsg(null);
     setOfferCreateAccount(false);
-    setInfoMsg(
-      role === 'Admin'
-        ? 'Contact the UP-PGH IT Administrator for coordinator credential assistance.'
-        : email.trim()
-          ? `Password assistance instructions sent to ${email.trim()}.`
-          : 'Enter your registered email above to request password assistance.',
-    );
+
+    if (role === 'Admin') {
+      setInfoMsg(
+        'Contact the UP-PGH IT Administrator for coordinator credential assistance.',
+      );
+      return;
+    }
+
+    setInfoMsg(null);
+    setResetEmail(email.trim());
+    setResetCode('');
+    setResetToken('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setResetError(null);
+    setResetInfo(null);
+    setResetStep('request');
+    setResetOpen(true);
+  };
+
+  const handleSendResetEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError(null);
+    setResetInfo(null);
+
+    const target = resetEmail.trim();
+    if (!target || !target.includes('@')) {
+      setResetError('Please enter your registered email address.');
+      return;
+    }
+
+    setResetBusy(true);
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: target }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (typeof data?.smtpConfigured === 'boolean') {
+        setSmtpConfigured(data.smtpConfigured);
+      }
+
+      if (!res.ok || !data?.ok) {
+        setResetError(
+          data?.error || 'Could not send reset email. Please try again.',
+        );
+        return;
+      }
+
+      setResetInfo(
+        data?.message ||
+          `If an account is registered for ${target}, a 6-digit verification code and reset link have been emailed to you.`,
+      );
+      setResetStep('verify');
+    } catch {
+      setResetError('Network error while sending reset email.');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleCompletePasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError(null);
+
+    const target = resetEmail.trim();
+    if (!target || !target.includes('@')) {
+      setResetError('Please enter a valid email address.');
+      return;
+    }
+    if (!resetToken && resetCode.trim().length < 6) {
+      setResetError('Enter the 6-digit verification code sent to your email.');
+      return;
+    }
+    if (newPassword.length < 4) {
+      setResetError('New password must be at least 4 characters long.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setResetError('Passwords do not match.');
+      return;
+    }
+
+    setResetBusy(true);
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: target,
+          code: resetCode.trim(),
+          token: resetToken,
+          newPassword,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data?.ok) {
+        setResetError(
+          data?.error || 'Unable to reset password. Please check your code.',
+        );
+        return;
+      }
+
+      setEmail(target);
+      setPassword('');
+      setResetOpen(false);
+      setInfoMsg(
+        data?.message ||
+          'Your password has been reset. You can now log in with your new password.',
+      );
+    } catch {
+      setResetError('Network error while resetting password.');
+    } finally {
+      setResetBusy(false);
+    }
   };
 
   const handleSupportClick = () => {
@@ -267,7 +447,9 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
               >
                 <div className="space-y-3">
                   <p className="text-[11px] font-semibold tracking-[0.14em] text-blue-200/80 uppercase">
-                    {role === 'Admin' ? 'CLINIC ADMIN & DOCTOR CONSOLE' : 'PATIENT PORTAL'}
+                    {role === 'Admin'
+                      ? 'CLINIC ADMIN & DOCTOR CONSOLE'
+                      : 'PATIENT PORTAL'}
                   </p>
                   <h1 className="text-4xl xl:text-[42px] font-bold leading-[1.12] tracking-tight text-balance">
                     {role === 'Admin' ? (
@@ -326,7 +508,8 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
               </motion.div>
 
               <div className="relative z-10 text-[11px] text-blue-200/60">
-                vacanTEE · {role === 'Admin' ? 'Admin workspace' : 'Patient workspace'}
+                vacanTEE ·{' '}
+                {role === 'Admin' ? 'Admin workspace' : 'Patient workspace'}
               </div>
             </div>
 
@@ -360,7 +543,11 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
                     {(
                       [
                         { id: 'Patient', label: 'Patient Login', icon: User },
-                        { id: 'Admin', label: 'Admin Login', icon: ShieldCheck },
+                        {
+                          id: 'Admin',
+                          label: 'Admin Login',
+                          icon: ShieldCheck,
+                        },
                       ] as const
                     ).map((item) => {
                       const Icon = item.icon;
@@ -376,7 +563,9 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
                             setInfoMsg(null);
                           }}
                           className={`relative z-10 py-2.5 rounded-xl text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                            active ? 'text-slate-900' : 'text-slate-500 hover:text-slate-700'
+                            active
+                              ? 'text-slate-900'
+                              : 'text-slate-500 hover:text-slate-700'
                           }`}
                         >
                           {active && (
@@ -394,7 +583,9 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
                   </div>
 
                   <p className="text-[11px] font-semibold tracking-[0.12em] text-slate-400 uppercase">
-                    {role === 'Admin' ? 'DOCTOR & ADMIN ACCESS' : 'WELCOME BACK'}
+                    {role === 'Admin'
+                      ? 'DOCTOR & ADMIN ACCESS'
+                      : 'WELCOME BACK'}
                   </p>
                   <h2 className="text-2xl font-bold text-slate-900 mt-1 tracking-tight">
                     {role === 'Admin'
@@ -407,59 +598,93 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
                       : 'Your schedule. Your appointments. Your care.'}
                   </p>
 
-                  {errorMsg && (
-                    <div className="mt-4 rounded-2xl bg-red-50/90 border border-red-200 px-3.5 py-3 text-[13px] text-red-700 space-y-2">
-                      <p>{errorMsg}</p>
-                      {offerCreateAccount && role === 'Patient' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setErrorMsg(null);
-                            setOfferCreateAccount(false);
-                            setMode('register');
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer"
-                        >
-                          <UserPlus className="w-3.5 h-3.5" />
-                          <span>Create account with this email →</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {errorMsg && (
+                      <motion.div
+                        key="auth-error"
+                        initial={{ opacity: 0, height: 0, marginTop: 0 }}
+                        animate={{ opacity: 1, height: 'auto', marginTop: 16 }}
+                        exit={{ opacity: 0, height: 0, marginTop: 0 }}
+                        transition={SPRING_TRANSITION}
+                        className="overflow-hidden"
+                      >
+                        <div className="rounded-2xl bg-red-50/90 border border-red-200 px-3.5 py-3 text-[13px] text-red-700 space-y-2">
+                          <p>{errorMsg}</p>
+                          {offerCreateAccount && role === 'Patient' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setErrorMsg(null);
+                                setOfferCreateAccount(false);
+                                setMode('register');
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                              <UserPlus className="w-3.5 h-3.5" />
+                              <span>Create account with this email →</span>
+                            </button>
+                          )}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
 
-                  {infoMsg && (
-                    <div className="mt-4 rounded-xl bg-blue-50/90 border border-blue-200 px-3.5 py-2.5 text-[13px] text-blue-800 flex items-start gap-2">
-                      <HelpCircle className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
-                      <span>{infoMsg}</span>
-                    </div>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {infoMsg && (
+                      <motion.div
+                        key="auth-info"
+                        initial={{ opacity: 0, height: 0, marginTop: 0 }}
+                        animate={{ opacity: 1, height: 'auto', marginTop: 16 }}
+                        exit={{ opacity: 0, height: 0, marginTop: 0 }}
+                        transition={SPRING_TRANSITION}
+                        className="overflow-hidden"
+                      >
+                        <div className="rounded-xl bg-blue-50/90 border border-blue-200 px-3.5 py-2.5 text-[13px] text-blue-800 flex items-start gap-2">
+                          <HelpCircle className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
+                          <span>{infoMsg}</span>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
 
                   <form onSubmit={handleLoginSubmit} className="mt-5 space-y-4">
-                    {role === 'Admin' && (
-                      <div>
-                        <label
-                          htmlFor="admin-doctor-select"
-                          className="block text-[13px] font-semibold text-slate-700 mb-1.5"
+                    <AnimatePresence initial={false}>
+                      {role === 'Admin' && (
+                        <motion.div
+                          key="admin-doctor-picker"
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={SPRING_TRANSITION}
+                          className="overflow-hidden"
                         >
-                          Attending Doctor (for Approval)
-                        </label>
-                        <div className="relative flex items-center">
-                          <Stethoscope className="w-4 h-4 text-[#0A7AFF] absolute left-3.5 pointer-events-none" />
-                          <select
-                            id="admin-doctor-select"
-                            value={selectedDoctor}
-                            onChange={(e) => setSelectedDoctor(e.target.value)}
-                            className="w-full h-11 pl-10 pr-3.5 text-sm font-medium bg-white/90 border border-slate-200/90 rounded-2xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all cursor-pointer"
+                          <label
+                            htmlFor="admin-doctor-select"
+                            className="block text-[13px] font-semibold text-slate-700 mb-1.5"
                           >
-                            {CLINIC_DOCTORS.map((doc) => (
-                              <option key={doc.name} value={doc.name}>
-                                Dr. {doc.name} — {doc.deptCode} ({doc.specialty})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                    )}
+                            Attending Doctor (for Approval)
+                          </label>
+                          <div className="relative flex items-center">
+                            <Stethoscope className="w-4 h-4 text-[#0A7AFF] absolute left-3.5 pointer-events-none" />
+                            <select
+                              id="admin-doctor-select"
+                              value={selectedDoctor}
+                              onChange={(e) =>
+                                setSelectedDoctor(e.target.value)
+                              }
+                              className="w-full h-11 pl-10 pr-3.5 text-sm font-medium bg-white/90 border border-slate-200/90 rounded-2xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all cursor-pointer"
+                            >
+                              {CLINIC_DOCTORS.map((doc) => (
+                                <option key={doc.name} value={doc.name}>
+                                  Dr. {doc.name} — {doc.deptCode} (
+                                  {doc.specialty})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
 
                     <div>
                       <label
@@ -542,11 +767,14 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
                       whileTap={{ scale: 0.985 }}
                       transition={SPRING_TRANSITION}
                       type="submit"
-                      className="w-full h-11 rounded-full bg-[#0A7AFF] hover:bg-blue-600 text-white text-sm font-semibold shadow-[0_8px_20px_-6px_rgba(10,122,255,0.55)] transition-colors cursor-pointer"
+                      disabled={authSubmitting}
+                      className="w-full h-11 rounded-full bg-[#0A7AFF] hover:bg-blue-600 disabled:opacity-65 text-white text-sm font-semibold shadow-[0_8px_20px_-6px_rgba(10,122,255,0.55)] transition-colors cursor-pointer"
                     >
-                      {role === 'Admin'
-                        ? `Log in as Dr. ${selectedDoctor}`
-                        : 'Log in'}
+                      {authSubmitting
+                        ? 'Signing in...'
+                        : role === 'Admin'
+                          ? `Log in as Dr. ${selectedDoctor}`
+                          : 'Log in'}
                     </motion.button>
                   </form>
 
@@ -588,7 +816,9 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
                 <button
                   type="button"
                   onClick={() =>
-                    setInfoMsg('Terms of Service: UP-PGH OPD Scheduling Platform.')
+                    setInfoMsg(
+                      'Terms of Service: UP-PGH OPD Scheduling Platform.',
+                    )
                   }
                   className="hover:text-slate-600 cursor-pointer"
                 >
@@ -732,9 +962,12 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
                     whileTap={{ scale: 0.985 }}
                     transition={SPRING_TRANSITION}
                     type="submit"
-                    className="w-full h-11 rounded-full bg-[#0A7AFF] hover:bg-blue-600 text-white text-sm font-semibold shadow-[0_8px_20px_-6px_rgba(10,122,255,0.55)] transition-colors cursor-pointer"
+                    disabled={authSubmitting}
+                    className="w-full h-11 rounded-full bg-[#0A7AFF] hover:bg-blue-600 disabled:opacity-65 text-white text-sm font-semibold shadow-[0_8px_20px_-6px_rgba(10,122,255,0.55)] transition-colors cursor-pointer"
                   >
-                    Create an account
+                    {authSubmitting
+                      ? 'Creating account...'
+                      : 'Create an account'}
                   </motion.button>
                 </form>
 
@@ -757,6 +990,272 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticate }) => {
             </div>
 
             <div className="h-4" />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Password Reset Liquid Glass Modal */}
+      <AnimatePresence>
+        {resetOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-md flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setResetOpen(false);
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              transition={SPRING_TRANSITION}
+              className="apple-glass w-full max-w-[440px] rounded-[28px] p-6 sm:p-7 shadow-[0_30px_70px_-20px_rgba(15,23,42,0.3)]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-blue-50 border border-blue-200/80 text-[#0A7AFF] flex items-center justify-center shrink-0">
+                    <KeyRound className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-slate-900">
+                      {resetStep === 'request'
+                        ? 'Forgot your password?'
+                        : 'Reset your password'}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      {resetStep === 'request'
+                        ? 'We will email a 6-digit verification code and reset link.'
+                        : 'Enter the code from your email and choose a new password.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setResetOpen(false)}
+                  aria-label="Close password reset modal"
+                  className="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-slate-200/80 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {!smtpConfigured && (
+                <div className="mt-4 rounded-2xl bg-amber-50/90 border border-amber-200 px-3.5 py-3 text-xs text-amber-900 flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                  <div className="space-y-1">
+                    <p className="font-semibold">
+                      Mail delivery is not configured yet on this server
+                    </p>
+                    <p className="leading-relaxed text-amber-800">
+                      Add <span className="font-semibold">SMTP_HOST</span>,{' '}
+                      <span className="font-semibold">SMTP_PORT</span>,{' '}
+                      <span className="font-semibold">SMTP_USER</span>, and{' '}
+                      <span className="font-semibold">SMTP_PASS</span> (or{' '}
+                      <span className="font-semibold">RESEND_API_KEY</span>) in
+                      Settings → Secrets so vacanTEE can send real reset emails.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {resetError && (
+                <div className="mt-4 rounded-2xl bg-red-50/90 border border-red-200 px-3.5 py-2.5 text-xs text-red-700">
+                  {resetError}
+                </div>
+              )}
+
+              {resetInfo && (
+                <div className="mt-4 rounded-2xl bg-blue-50/90 border border-blue-200 px-3.5 py-2.5 text-xs text-blue-800 flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-blue-600" />
+                  <span>{resetInfo}</span>
+                </div>
+              )}
+
+              <AnimatePresence mode="wait">
+                {resetStep === 'request' ? (
+                  <motion.form
+                    key="reset-step-request"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={SPRING_TRANSITION}
+                    onSubmit={handleSendResetEmail}
+                    className="mt-5 space-y-4"
+                  >
+                    <div>
+                      <label
+                        htmlFor="reset-email-input"
+                        className="block text-[13px] font-semibold text-slate-700 mb-1.5"
+                      >
+                        Registered email address
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          id="reset-email-input"
+                          type="email"
+                          value={resetEmail}
+                          onChange={(e) => setResetEmail(e.target.value)}
+                          placeholder="you@example.com"
+                          className="w-full h-11 pl-10 pr-3.5 text-sm bg-white/85 border border-slate-200/90 rounded-2xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <motion.button
+                      whileHover={{ y: -1 }}
+                      whileTap={{ scale: 0.985 }}
+                      transition={SPRING_TRANSITION}
+                      type="submit"
+                      disabled={resetBusy}
+                      className="w-full h-11 rounded-full bg-[#0A7AFF] hover:bg-blue-600 disabled:opacity-65 text-white text-sm font-semibold shadow-[0_8px_20px_-6px_rgba(10,122,255,0.55)] transition-colors cursor-pointer"
+                    >
+                      {resetBusy ? 'Sending reset email...' : 'Send Reset Email'}
+                    </motion.button>
+
+                    <div className="text-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetError(null);
+                          setResetStep('verify');
+                        }}
+                        className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Already have a verification code? Enter code →
+                      </button>
+                    </div>
+                  </motion.form>
+                ) : (
+                  <motion.form
+                    key="reset-step-verify"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={SPRING_TRANSITION}
+                    onSubmit={handleCompletePasswordReset}
+                    className="mt-5 space-y-3.5"
+                  >
+                    <div>
+                      <label
+                        htmlFor="reset-verify-email"
+                        className="block text-[13px] font-semibold text-slate-700 mb-1"
+                      >
+                        Account email
+                      </label>
+                      <input
+                        id="reset-verify-email"
+                        type="email"
+                        value={resetEmail}
+                        onChange={(e) => setResetEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        className="w-full h-10 px-3.5 text-sm bg-white/85 border border-slate-200/90 rounded-2xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500"
+                      />
+                    </div>
+
+                    {!resetToken ? (
+                      <div>
+                        <label
+                          htmlFor="reset-code-input"
+                          className="block text-[13px] font-semibold text-slate-700 mb-1"
+                        >
+                          6-digit verification code
+                        </label>
+                        <input
+                          id="reset-code-input"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={resetCode}
+                          onChange={(e) =>
+                            setResetCode(e.target.value.replace(/\D/g, ''))
+                          }
+                          placeholder="123456"
+                          className="w-full h-10 px-3.5 text-sm font-semibold tracking-[0.25em] bg-white/85 border border-slate-200/90 rounded-2xl text-slate-900 placeholder:text-slate-400 placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 tabular-nums"
+                        />
+                      </div>
+                    ) : (
+                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700 flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>Verified via secure email reset link</span>
+                      </div>
+                    )}
+
+                    <div>
+                      <label
+                        htmlFor="reset-new-password"
+                        className="block text-[13px] font-semibold text-slate-700 mb-1"
+                      >
+                        New password
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="reset-new-password"
+                          type={showNewPassword ? 'text' : 'password'}
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="Min. 4 characters"
+                          className="w-full h-10 pl-3.5 pr-16 text-sm bg-white/85 border border-slate-200/90 rounded-2xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNewPassword((v) => !v)}
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                        >
+                          {showNewPassword ? 'Hide' : 'Show'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="reset-confirm-password"
+                        className="block text-[13px] font-semibold text-slate-700 mb-1"
+                      >
+                        Confirm new password
+                      </label>
+                      <input
+                        id="reset-confirm-password"
+                        type={showNewPassword ? 'text' : 'password'}
+                        value={confirmNewPassword}
+                        onChange={(e) => setConfirmNewPassword(e.target.value)}
+                        placeholder="Re-enter new password"
+                        className="w-full h-10 px-3.5 text-sm bg-white/85 border border-slate-200/90 rounded-2xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500"
+                      />
+                    </div>
+
+                    <motion.button
+                      whileHover={{ y: -1 }}
+                      whileTap={{ scale: 0.985 }}
+                      transition={SPRING_TRANSITION}
+                      type="submit"
+                      disabled={resetBusy}
+                      className="w-full h-11 rounded-full bg-[#0A7AFF] hover:bg-blue-600 disabled:opacity-65 text-white text-sm font-semibold shadow-[0_8px_20px_-6px_rgba(10,122,255,0.55)] transition-colors cursor-pointer"
+                    >
+                      {resetBusy ? 'Updating password...' : 'Update Password'}
+                    </motion.button>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetToken('');
+                          setResetError(null);
+                          setResetStep('request');
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Resend email</span>
+                      </button>
+                    </div>
+                  </motion.form>
+                )}
+              </AnimatePresence>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

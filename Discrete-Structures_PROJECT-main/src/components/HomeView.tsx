@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   Bell,
@@ -219,49 +219,55 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         ) : (
           <div className="space-y-2 max-h-[210px] overflow-y-auto pr-1">
-            {notifications.slice(0, 5).map((item) => {
-              const isDeclined = item.kind === 'ticket_declined';
-              return (
-                <div
-                  key={item.id}
-                  className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-colors ${
-                    item.read
-                      ? 'bg-white/65 border-white/85'
-                      : 'bg-[#EEF5FF]/90 border-blue-200/80'
-                  }`}
-                >
-                  <div className="flex items-start gap-3 min-w-0">
-                    <span
-                      className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
-                        isDeclined
-                          ? 'bg-red-500'
-                          : item.read
-                            ? 'bg-emerald-500'
-                            : 'bg-[#0A7AFF]'
-                      }`}
-                    />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[13px] font-bold text-slate-900">
-                          {isDeclined
-                            ? `Reviewed by Dr. ${item.approvedBy}`
-                            : `Approved by Dr. ${item.approvedBy}`}
-                        </span>
-                        <span className="text-xs font-semibold text-[#0A7AFF]">
-                          · {item.title}
-                        </span>
+            <AnimatePresence initial={false}>
+              {notifications.slice(0, 5).map((item, idx) => {
+                const isDeclined = item.kind === 'ticket_declined';
+                return (
+                  <motion.div
+                    key={item.id}
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ ...SPRING, delay: Math.min(idx * 0.03, 0.12) }}
+                    className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+                      item.read
+                        ? 'bg-white/65 border-white/85'
+                        : 'bg-[#EEF5FF]/90 border-blue-200/80'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span
+                        className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
+                          isDeclined
+                            ? 'bg-red-500'
+                            : item.read
+                              ? 'bg-emerald-500'
+                              : 'bg-[#0A7AFF]'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13px] font-bold text-slate-900">
+                            {isDeclined
+                              ? `Reviewed by Dr. ${item.approvedBy}`
+                              : `Approved by Dr. ${item.approvedBy}`}
+                          </span>
+                          <span className="text-xs font-semibold text-[#0A7AFF]">
+                            · {item.title}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          {item.message}
+                        </p>
                       </div>
-                      <p className="text-xs text-slate-600 mt-0.5">
-                        {item.message}
-                      </p>
                     </div>
-                  </div>
-                  <span className="text-[11px] font-medium text-slate-400 shrink-0 tabular-nums">
-                    {item.timestamp}
-                  </span>
-                </div>
-              );
-            })}
+                    <span className="text-[11px] font-medium text-slate-400 shrink-0 tabular-nums">
+                      {item.timestamp}
+                    </span>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
           </div>
         )}
       </motion.section>

@@ -236,7 +236,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
           {/* 4 KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="apple-glass rounded-2xl p-5">
+            <motion.div whileHover={{ y: -2 }} transition={SPRING} className="apple-glass rounded-2xl p-5">
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span>Pending Tickets</span>
                 <Ticket className="w-4 h-4 text-amber-600" />
@@ -247,9 +247,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <div className="text-[11px] text-slate-400 mt-1">
                 Awaiting admin action
               </div>
-            </div>
+            </motion.div>
 
-            <div className="apple-glass rounded-2xl p-5">
+            <motion.div whileHover={{ y: -2 }} transition={SPRING} className="apple-glass rounded-2xl p-5">
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span>Pending Approvals</span>
                 <ShieldCheck className="w-4 h-4 text-blue-600" />
@@ -260,9 +260,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <div className="text-[11px] text-slate-400 mt-1">
                 New patient requests
               </div>
-            </div>
+            </motion.div>
 
-            <div className="apple-glass rounded-2xl p-5">
+            <motion.div whileHover={{ y: -2 }} transition={SPRING} className="apple-glass rounded-2xl p-5">
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span>Locked Approved</span>
                 <Lock className="w-4 h-4 text-emerald-600" />
@@ -273,22 +273,28 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <div className="text-[11px] text-slate-400 mt-1">
                 Protected by ticket policy
               </div>
-            </div>
+            </motion.div>
 
-            <div className="apple-blue-glass text-white rounded-2xl p-5">
+            <motion.div whileHover={{ y: -2 }} transition={SPRING} className="apple-blue-glass text-white rounded-2xl p-5">
               <div className="flex items-center justify-between text-xs text-blue-100">
                 <span>Now Serving</span>
                 <Users className="w-4 h-4 text-white/80" />
               </div>
-              <div className="text-3xl font-bold mt-2 tabular-nums">
+              <motion.div
+                key={queueState.nowServing}
+                initial={{ opacity: 0.6, scale: 0.94 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={SPRING}
+                className="text-3xl font-bold mt-2 tabular-nums"
+              >
                 #{queueState.nowServing}
-              </div>
+              </motion.div>
               <div className="text-[11px] text-blue-100 mt-1">
                 {queueState.autoAdvanceEnabled
                   ? `Auto-advance every ${queueState.intervalSeconds}s`
                   : 'Manual queue mode'}
               </div>
-            </div>
+            </motion.div>
           </div>
 
           {/* Pending Appointments Approval List */}
@@ -402,12 +408,23 @@ export const AdminView: React.FC<AdminViewProps> = ({
             </div>
           </div>
 
-          {batchMessage && (
-            <div className="bg-blue-50 border border-blue-200 rounded-2xl px-4 py-3 flex items-center gap-2 text-xs font-medium text-blue-800">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{batchMessage}</span>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {batchMessage && (
+              <motion.div
+                key="batch-msg"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={SPRING}
+                className="overflow-hidden"
+              >
+                <div className="bg-blue-50/90 border border-blue-200 rounded-2xl px-4 py-3 flex items-center gap-2 text-xs font-medium text-blue-800">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{batchMessage}</span>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <div className="apple-glass rounded-3xl divide-y divide-slate-200/50 overflow-hidden">
             {tickets.length === 0 ? (
@@ -502,14 +519,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       )}
                     </div>
 
-                    <AnimatePresence>
+                    <AnimatePresence initial={false}>
                       {isEditing && (
                         <motion.div
                           initial={{ opacity: 0, height: 0 }}
                           animate={{ opacity: 1, height: 'auto' }}
                           exit={{ opacity: 0, height: 0 }}
-                          className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
+                          transition={SPRING}
+                          className="overflow-hidden"
                         >
+                        <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
                           <div>
                             <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                               Assign Day
@@ -582,6 +601,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               Cancel
                             </button>
                           </div>
+                        </div>
                         </motion.div>
                       )}
                     </AnimatePresence>
@@ -692,23 +712,31 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <span className="text-xs font-semibold text-slate-700">
                   Auto-Advance Interval
                 </span>
-                <div className="inline-flex p-0.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold">
-                  {[3, 5, 10].map((sec) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      onClick={() =>
-                        onUpdateQueueState({ intervalSeconds: sec })
-                      }
-                      className={`px-3 py-1 rounded-lg cursor-pointer ${
-                        queueState.intervalSeconds === sec
-                          ? 'bg-[#0A7AFF] text-white'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {sec}s
-                    </button>
-                  ))}
+                <div className="inline-flex p-1 bg-white border border-slate-200 rounded-xl text-xs font-semibold">
+                  {[3, 5, 10].map((sec) => {
+                    const active = queueState.intervalSeconds === sec;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() =>
+                          onUpdateQueueState({ intervalSeconds: sec })
+                        }
+                        className={`relative px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                          active ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {active && (
+                          <motion.div
+                            layoutId="adminCadencePill"
+                            transition={SPRING}
+                            className="absolute inset-0 bg-[#0A7AFF] rounded-lg shadow-2xs"
+                          />
+                        )}
+                        <span className="relative z-10">{sec}s</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -852,31 +880,36 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
           {/* Date Filter Bar */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSlotDayFilter('ALL')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                slotDayFilter === 'ALL'
-                  ? 'bg-[#0A7AFF] text-white'
-                  : 'bg-white/80 text-slate-600 hover:bg-white'
-              }`}
-            >
-              All Days ({allSlots.length})
-            </button>
-            {WEEK_DAYS.map((d) => (
-              <button
-                key={d.index}
-                type="button"
-                onClick={() => setSlotDayFilter(d.index)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                  slotDayFilter === d.index
-                    ? 'bg-[#0A7AFF] text-white'
-                    : 'bg-white/80 text-slate-600 hover:bg-white'
-                }`}
-              >
-                {d.short} {d.day}
-              </button>
-            ))}
+            {(
+              [
+                { value: 'ALL' as const, label: `All Days (${allSlots.length})` },
+                ...WEEK_DAYS.map((d) => ({
+                  value: d.index as number | 'ALL',
+                  label: `${d.short} ${d.day}`,
+                })),
+              ]
+            ).map((opt) => {
+              const active = slotDayFilter === opt.value;
+              return (
+                <button
+                  key={String(opt.value)}
+                  type="button"
+                  onClick={() => setSlotDayFilter(opt.value)}
+                  className={`relative px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                    active ? 'text-white' : 'bg-white/80 text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  {active && (
+                    <motion.div
+                      layoutId="adminSlotDayPill"
+                      transition={SPRING}
+                      className="absolute inset-0 bg-[#0A7AFF] rounded-xl shadow-[0_4px_12px_-3px_rgba(10,122,255,0.4)]"
+                    />
+                  )}
+                  <span className="relative z-10">{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">

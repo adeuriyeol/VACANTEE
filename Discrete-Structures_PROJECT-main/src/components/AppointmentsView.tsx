@@ -201,25 +201,32 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
         </div>
       </div>
 
-      {ticketNotice && (
-        <motion.div
-          initial={{ opacity: 0, y: -4 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-medium text-emerald-800"
-        >
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{ticketNotice}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setTicketNotice(null)}
-            className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+      <AnimatePresence initial={false}>
+        {ticketNotice && (
+          <motion.div
+            key="ticket-notice"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={SPRING}
+            className="overflow-hidden"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </motion.div>
-      )}
+            <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-medium text-emerald-800">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{ticketNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTicketNotice(null)}
+                className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Search & Status Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -230,29 +237,39 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search procedure, doctor, or slot..."
-            className="w-full h-9 pl-9 pr-3 text-xs bg-white/80 border border-white rounded-xl shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+            className="w-full h-9 pl-9 pr-3 text-xs bg-white/85 border border-white rounded-xl shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/40 transition-all"
           />
         </div>
 
-        <div className="inline-flex p-0.5 bg-white/75 border border-white rounded-xl text-[11px] font-semibold shadow-2xs">
-          {(['all', 'Confirmed', 'Pending'] as const).map((status) => (
-            <button
-              key={status}
-              type="button"
-              onClick={() => setStatusFilter(status)}
-              className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
-                statusFilter === status
-                  ? 'bg-[#0A7AFF] text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {status === 'all'
-                ? 'All'
-                : status === 'Confirmed'
-                  ? 'Approved'
-                  : 'Pending'}
-            </button>
-          ))}
+        <div className="inline-flex p-1 bg-white/75 backdrop-blur-md border border-white rounded-2xl text-[11px] font-semibold shadow-2xs">
+          {(['all', 'Confirmed', 'Pending'] as const).map((status) => {
+            const active = statusFilter === status;
+            return (
+              <button
+                key={status}
+                type="button"
+                onClick={() => setStatusFilter(status)}
+                className={`relative px-3.5 py-1.5 rounded-xl transition-colors cursor-pointer ${
+                  active ? 'text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {active && (
+                  <motion.div
+                    layoutId="appointmentsStatusPill"
+                    transition={SPRING}
+                    className="absolute inset-0 bg-[#0A7AFF] rounded-xl shadow-[0_4px_12px_-3px_rgba(10,122,255,0.45)]"
+                  />
+                )}
+                <span className="relative z-10">
+                  {status === 'all'
+                    ? 'All'
+                    : status === 'Confirmed'
+                      ? 'Approved'
+                      : 'Pending'}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -382,15 +399,17 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
       </div>
 
       {/* Inline / Modal Ticket Composer for Approved Locked Appointments */}
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {ticketTarget && (
           <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
+            key={`composer-${ticketTarget.id}`}
+            initial={{ opacity: 0, height: 0, y: 8 }}
+            animate={{ opacity: 1, height: 'auto', y: 0 }}
+            exit={{ opacity: 0, height: 0, y: 8 }}
             transition={SPRING}
-            className="apple-glass rounded-3xl p-6 border-2 border-blue-200/80 space-y-4"
+            className="overflow-hidden"
           >
+            <div className="apple-glass rounded-3xl p-6 border-2 border-blue-200/80 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600 uppercase tracking-wider">
@@ -417,21 +436,29 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">
                     Request Type
                   </label>
-                  <div className="grid grid-cols-2 p-0.5 bg-slate-100 rounded-xl text-xs font-semibold">
-                    {(['Reschedule', 'Cancel'] as const).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setRequestType(t)}
-                        className={`py-1.5 rounded-lg transition-colors cursor-pointer ${
-                          requestType === t
-                            ? 'bg-white text-blue-600 shadow-2xs'
-                            : 'text-slate-500'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl text-xs font-semibold">
+                    {(['Reschedule', 'Cancel'] as const).map((t) => {
+                      const active = requestType === t;
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setRequestType(t)}
+                          className={`relative py-1.5 rounded-lg transition-colors cursor-pointer ${
+                            active ? 'text-blue-600' : 'text-slate-500'
+                          }`}
+                        >
+                          {active && (
+                            <motion.div
+                              layoutId="ticketTypePill"
+                              transition={SPRING}
+                              className="absolute inset-0 bg-white rounded-lg shadow-2xs"
+                            />
+                          )}
+                          <span className="relative z-10">{t}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -512,6 +539,7 @@ export const AppointmentsView: React.FC<AppointmentsViewProps> = ({
                 </div>
               </div>
             </form>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

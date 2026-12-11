@@ -27,6 +27,93 @@
         return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     }
 
+    const overlayTimers = new WeakMap();
+
+    function openAnimatedOverlay(el) {
+        if (!el) return;
+        const prev = overlayTimers.get(el);
+        if (prev) window.clearTimeout(prev);
+
+        el.classList.remove('hidden', 'is-leaving');
+        void el.offsetWidth;
+        window.requestAnimationFrame(() => {
+            el.classList.add('is-open');
+            refreshAllSegmentSliders();
+        });
+    }
+
+    function closeAnimatedOverlay(el, durationMs = 260) {
+        if (!el || el.classList.contains('hidden')) return;
+        const prev = overlayTimers.get(el);
+        if (prev) window.clearTimeout(prev);
+
+        el.classList.remove('is-open');
+        el.classList.add('is-leaving');
+
+        const tid = window.setTimeout(() => {
+            el.classList.add('hidden');
+            el.classList.remove('is-leaving');
+        }, durationMs);
+        overlayTimers.set(el, tid);
+    }
+
+    function setCollapsiblePanel(panel, show) {
+        if (!panel) return;
+        panel.classList.add('smooth-collapse-panel');
+        if (show) {
+            panel.classList.remove('hidden');
+            panel.classList.add('is-collapsed');
+            panel.style.maxHeight = '0px';
+            void panel.offsetHeight;
+            const targetH = Math.max(panel.scrollHeight + 24, 320);
+            panel.classList.remove('is-collapsed');
+            panel.style.maxHeight = `${targetH}px`;
+            window.setTimeout(() => {
+                if (!panel.classList.contains('is-collapsed')) {
+                    panel.style.maxHeight = 'none';
+                }
+            }, 340);
+        } else {
+            const currentH = panel.scrollHeight;
+            panel.style.maxHeight = `${currentH}px`;
+            void panel.offsetHeight;
+            panel.classList.add('is-collapsed');
+            panel.style.maxHeight = '0px';
+            window.setTimeout(() => {
+                if (panel.classList.contains('is-collapsed')) {
+                    panel.classList.add('hidden');
+                }
+            }, 340);
+        }
+    }
+
+    function positionSegmentSlider(container) {
+        if (!container) return;
+        const slider = container.querySelector(':scope > .segment-slider');
+        const activeBtn = container.querySelector('.is-active');
+        if (!slider || !activeBtn || container.offsetParent === null) return;
+        const x = activeBtn.offsetLeft;
+        const w = activeBtn.offsetWidth;
+        if (w <= 0) return;
+        slider.style.width = `${w}px`;
+        slider.style.transform = `translateX(${x}px)`;
+    }
+
+    function refreshAllSegmentSliders() {
+        document
+            .querySelectorAll('.segmented-control, .auth-role-tabs, .ticket-type-toggle, .filter-pill-group')
+            .forEach((container) => {
+                container.classList.add('has-segment-slider');
+                if (!container.querySelector(':scope > .segment-slider')) {
+                    const slider = document.createElement('span');
+                    slider.className = 'segment-slider';
+                    slider.setAttribute('aria-hidden', 'true');
+                    container.prepend(slider);
+                }
+                positionSegmentSlider(container);
+            });
+    }
+
     /* =========================================================================
        1. AUTH VIEW & PRIVACY MODAL
        ========================================================================= */
@@ -82,6 +169,7 @@
             btn.addEventListener('click', () => {
                 const nextRole = btn.getAttribute('data-switch-role') || 'Patient';
                 applyRoleUI(nextRole);
+                refreshAllSegmentSliders();
                 if (infoBanner) infoBanner.classList.add('hidden');
             });
         });
@@ -123,11 +211,14 @@
         document.querySelectorAll('[data-forgot-password]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const isAdmin = roleInput && roleInput.value === 'Admin';
-                showAuthInfo(
-                    isAdmin
-                        ? 'Admin Console accounts are managed by the UP-PGH Outpatient Clinic Operations Lead.'
-                        : 'Create a new patient account if you forgot your session credentials or contact UP-PGH reception.'
-                );
+                if (isAdmin) {
+                    showAuthInfo('Admin Console accounts are managed by the UP-PGH Outpatient Clinic Operations Lead.');
+                    return;
+                }
+                const targetBase = btn.getAttribute('data-forgot-url') || '/Account/ForgotPassword';
+                const currentEmail = emailInput ? emailInput.value.trim() : '';
+                const query = currentEmail ? `?email=${encodeURIComponent(currentEmail)}` : '';
+                window.location.href = `${targetBase}${query}`;
             });
         });
 
@@ -140,10 +231,10 @@
         // Privacy Modal
         const privacyBackdrop = document.getElementById('privacy-modal-backdrop');
         if (privacyBackdrop) {
-            const closePrivacy = () => privacyBackdrop.classList.add('hidden');
+            const closePrivacy = () => closeAnimatedOverlay(privacyBackdrop, 260);
 
             document.querySelectorAll('[data-privacy-open]').forEach((btn) => {
-                btn.addEventListener('click', () => privacyBackdrop.classList.remove('hidden'));
+                btn.addEventListener('click', () => openAnimatedOverlay(privacyBackdrop));
             });
             document.querySelectorAll('[data-privacy-close]').forEach((btn) => {
                 btn.addEventListener('click', closePrivacy);
@@ -198,18 +289,18 @@
 
             toggle.addEventListener('click', (e) => {
                 e.stopPropagation();
-                const willOpen = panel.classList.contains('hidden');
-                document.querySelectorAll('[data-notif-panel]').forEach((p) => p.classList.add('hidden'));
+                const willOpen = panel.classList.contains('hidden') || panel.classList.contains('is-leaving');
+                document.querySelectorAll('[data-notif-panel]').forEach((p) => closeAnimatedOverlay(p, 210));
                 document.querySelectorAll('[data-notif-toggle]').forEach((t) => t.setAttribute('aria-expanded', 'false'));
                 if (willOpen) {
-                    panel.classList.remove('hidden');
+                    openAnimatedOverlay(panel);
                     toggle.setAttribute('aria-expanded', 'true');
                 }
             });
 
             if (closeBtn) {
                 closeBtn.addEventListener('click', () => {
-                    panel.classList.add('hidden');
+                    closeAnimatedOverlay(panel, 210);
                     toggle.setAttribute('aria-expanded', 'false');
                 });
             }
@@ -220,7 +311,7 @@
                 const panel = root.querySelector('[data-notif-panel]');
                 const toggle = root.querySelector('[data-notif-toggle]');
                 if (panel && !panel.classList.contains('hidden') && !root.contains(e.target)) {
-                    panel.classList.add('hidden');
+                    closeAnimatedOverlay(panel, 210);
                     if (toggle) toggle.setAttribute('aria-expanded', 'false');
                 }
             });
@@ -288,6 +379,7 @@
             document.querySelectorAll('[data-reschedule-fields]').forEach((el) => {
                 el.classList.toggle('hidden', type === 'Cancel');
             });
+            refreshAllSegmentSliders();
         }
 
         document.querySelectorAll('[data-open-ticket-composer]').forEach((btn) => {
@@ -308,7 +400,8 @@
 
                 setTicketType('Reschedule');
                 populateSlotOptions(aptSlot);
-                panel.classList.remove('hidden');
+                setCollapsiblePanel(panel, true);
+                window.setTimeout(refreshAllSegmentSliders, 50);
                 panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             });
         });
@@ -324,7 +417,7 @@
         }
 
         if (closeBtn) {
-            closeBtn.addEventListener('click', () => panel.classList.add('hidden'));
+            closeBtn.addEventListener('click', () => setCollapsiblePanel(panel, false));
         }
     }
 
@@ -355,10 +448,11 @@
 
         if (toggleTestsBtn && panel) {
             toggleTestsBtn.addEventListener('click', () => {
-                const willShow = panel.classList.contains('hidden');
-                panel.classList.toggle('hidden', !willShow);
+                const willShow = panel.classList.contains('hidden') || panel.classList.contains('is-collapsed');
+                setCollapsiblePanel(panel, willShow);
                 toggleTestsBtn.setAttribute('aria-expanded', willShow ? 'true' : 'false');
                 toggleTestsBtn.classList.toggle('is-active', willShow);
+                if (willShow) window.setTimeout(refreshAllSegmentSliders, 40);
             });
         }
 
@@ -368,6 +462,7 @@
                 document.querySelectorAll('[data-test-tab]').forEach((b) => {
                     b.classList.toggle('is-active', b === btn);
                 });
+                refreshAllSegmentSliders();
                 if (cardsView) cardsView.classList.toggle('hidden', mode !== 'cards');
                 if (consoleView) consoleView.classList.toggle('hidden', mode !== 'console');
                 if (mode === 'console' && !consoleLoaded) {
@@ -432,10 +527,22 @@
                     if (!res.ok) return;
                     const qs = await res.json();
                     if (nowServingEl && typeof qs.nowServing === 'number') {
-                        nowServingEl.textContent = String(qs.nowServing);
+                        const nextVal = String(qs.nowServing);
+                        if (nowServingEl.textContent !== nextVal) {
+                            nowServingEl.textContent = nextVal;
+                            nowServingEl.classList.remove('is-number-pop');
+                            void nowServingEl.offsetWidth;
+                            nowServingEl.classList.add('is-number-pop');
+                        }
                     }
                     if (totalIssuedEl && typeof qs.totalIssued === 'number') {
-                        totalIssuedEl.textContent = String(qs.totalIssued);
+                        const nextTotal = String(qs.totalIssued);
+                        if (totalIssuedEl.textContent !== nextTotal) {
+                            totalIssuedEl.textContent = nextTotal;
+                            totalIssuedEl.classList.remove('is-number-pop');
+                            void totalIssuedEl.offsetWidth;
+                            totalIssuedEl.classList.add('is-number-pop');
+                        }
                     }
                     if (waitSubtextEl && typeof qs.totalIssued === 'number' && typeof qs.nowServing === 'number') {
                         const ahead = Math.max(0, qs.totalIssued - qs.nowServing);
@@ -457,7 +564,9 @@
             btn.addEventListener('click', () => {
                 const id = btn.getAttribute('data-toggle-ticket-edit');
                 const form = id ? document.getElementById(`edit-ticket-form-${id}`) : null;
-                if (form) form.classList.toggle('hidden');
+                if (!form) return;
+                const willShow = form.classList.contains('hidden') || form.classList.contains('is-collapsed');
+                setCollapsiblePanel(form, willShow);
             });
         });
 
@@ -465,7 +574,7 @@
             btn.addEventListener('click', () => {
                 const id = btn.getAttribute('data-cancel-ticket-edit');
                 const form = id ? document.getElementById(`edit-ticket-form-${id}`) : null;
-                if (form) form.classList.add('hidden');
+                if (form) setCollapsiblePanel(form, false);
             });
         });
 
@@ -675,6 +784,7 @@
             document.querySelectorAll('[data-modal-view]').forEach((btn) => {
                 btn.classList.toggle('is-active', btn.getAttribute('data-modal-view') === state.viewMode);
             });
+            refreshAllSegmentSliders();
 
             if (daySelect) daySelect.value = String(state.selectedDayIndex);
             if (arrivalInput) arrivalInput.value = minsToTimeInput(state.arrivalMins);
@@ -720,7 +830,19 @@
         function renderDeptStrip() {
             if (deptToggleBtn && deptToggleLabel && chevronDown && chevronUp && deptStrip) {
                 deptToggleBtn.setAttribute('aria-expanded', state.deptStripOpen ? 'true' : 'false');
-                deptStrip.classList.toggle('hidden', !state.deptStripOpen);
+                if (state.deptStripOpen) {
+                    if (deptStrip.classList.contains('hidden')) {
+                        deptStrip.classList.remove('hidden');
+                        deptStrip.classList.add('is-entering');
+                        window.requestAnimationFrame(() => {
+                            deptStrip.classList.remove('is-entering');
+                            deptStrip.classList.add('is-open');
+                        });
+                    }
+                } else {
+                    deptStrip.classList.remove('is-open', 'is-entering');
+                    deptStrip.classList.add('hidden');
+                }
                 chevronDown.classList.toggle('hidden', state.deptStripOpen);
                 chevronUp.classList.toggle('hidden', !state.deptStripOpen);
 
@@ -978,13 +1100,14 @@
                 if (daySlots.length === 0) {
                     col.innerHTML += `<div class="text-muted-xs" style="padding:0.5rem 0;">No matching open slots.</div>`;
                 } else {
-                    daySlots.slice(0, 6).forEach((s) => {
+                    daySlots.slice(0, 6).forEach((s, idx) => {
                         const isHighlighted = activeStepSlotIds.has(s.slotId);
                         const deptObj = departments[s.deptCode];
                         const deptShort = (deptObj && deptObj.shortName) || s.deptCode;
 
                         const btn = document.createElement('button');
                         btn.type = 'button';
+                        btn.style.animationDelay = `${Math.min(idx * 35, 180)}ms`;
                         btn.className = `slot-card-btn ${isHighlighted ? 'is-highlighted' : ''}`;
                         btn.innerHTML = `
                             <div>
@@ -1165,12 +1288,12 @@
             state.engine2 = null;
             state.feedback = null;
             if (searchInput) searchInput.value = '';
-            backdrop.classList.remove('hidden');
+            openAnimatedOverlay(backdrop);
             renderAll();
         }
 
         function closeModal() {
-            backdrop.classList.add('hidden');
+            closeAnimatedOverlay(backdrop, 280);
         }
 
         // Bind global triggers to open ScheduleModal
@@ -1299,5 +1422,7 @@
         initAppointmentsView();
         initQueueAndAdminLive();
         initScheduleModal();
+        refreshAllSegmentSliders();
+        window.addEventListener('resize', refreshAllSegmentSliders);
     });
 })();

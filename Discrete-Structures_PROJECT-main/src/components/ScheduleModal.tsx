@@ -982,22 +982,34 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
                           <>
                             {engine2.evaluatedSchedules.length > 1 && (
                               <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                                {engine2.evaluatedSchedules.map((ev) => (
-                                  <button
-                                    key={ev.rank}
-                                    type="button"
-                                    onClick={() => setSelectedRank(ev.rank)}
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                                      ev.rank === activeSequence.rank
-                                        ? 'bg-[#0A7AFF] text-white shadow-xs'
-                                        : 'bg-white/80 text-slate-600 hover:bg-white'
-                                    }`}
-                                  >
-                                    {ev.isOptimal
-                                      ? `#1 Optimal (${ev.totalWaitMins}m wait)`
-                                      : `#${ev.rank} (${ev.totalWaitMins}m wait)`}
-                                  </button>
-                                ))}
+                                {engine2.evaluatedSchedules.map((ev) => {
+                                  const active = ev.rank === activeSequence.rank;
+                                  return (
+                                    <button
+                                      key={ev.rank}
+                                      type="button"
+                                      onClick={() => setSelectedRank(ev.rank)}
+                                      className={`relative px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                                        active
+                                          ? 'text-white'
+                                          : 'bg-white/80 text-slate-600 hover:bg-white'
+                                      }`}
+                                    >
+                                      {active && (
+                                        <motion.div
+                                          layoutId="optimalRankPill"
+                                          transition={APPLE_SPRING}
+                                          className="absolute inset-0 bg-[#0A7AFF] rounded-xl shadow-[0_4px_12px_-3px_rgba(10,122,255,0.4)]"
+                                        />
+                                      )}
+                                      <span className="relative z-10">
+                                        {ev.isOptimal
+                                          ? `#1 Optimal (${ev.totalWaitMins}m wait)`
+                                          : `#${ev.rank} (${ev.totalWaitMins}m wait)`}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
                               </div>
                             )}
 
@@ -1127,183 +1139,203 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
                         )}
                       </div>
 
-                      {requiredDepts.length === 0 ? (
-                        <div className="rounded-2xl bg-white/75 border border-white p-4 text-[13px] text-slate-600 space-y-2">
-                          <div className="font-semibold text-slate-900">
-                            Ready to compute
-                          </div>
-                          <p className="text-xs text-slate-500 leading-relaxed">
-                            Select one or more clinic departments above to compute live Fundamental Counting Principle, Permutations &amp; Combinations, Recursive Wait, and Mathematical Induction verification for {primaryDay.fullDate}.
-                          </p>
-                        </div>
-                      ) : engine1?.status === 'ERROR' || !engine1 ? (
-                        <div className="rounded-2xl bg-white/75 border border-white p-4 text-[13px] text-slate-600 space-y-1">
-                          <div className="font-semibold text-slate-900">
-                            Guard Triggered
-                          </div>
-                          <p className="text-xs text-slate-500">
-                            {engine1?.errorMessage ?? 'Checking open capacity...'}
-                          </p>
-                        </div>
-                      ) : (
-                        <motion.div
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          className="space-y-2.5"
-                        >
-                          {/* 01 FCP */}
-                          <div className="rounded-2xl bg-white/80 border border-white p-3 space-y-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
-                                01 · FCP (∏ m_k)
-                              </span>
-                              <span className="text-[13px] font-bold text-slate-900 tabular-nums">
-                                {engine1.fcpTotal.toLocaleString()} raw
-                              </span>
+                      <AnimatePresence mode="wait">
+                        {requiredDepts.length === 0 ? (
+                          <motion.div
+                            key="algo-empty"
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -4 }}
+                            transition={APPLE_SPRING}
+                            className="rounded-2xl bg-white/80 border border-white p-4 text-[13px] text-slate-600 space-y-2 shadow-2xs"
+                          >
+                            <div className="font-semibold text-slate-900">
+                              Ready to compute
                             </div>
-                            <div className="text-xs text-slate-600 tabular-nums truncate">
-                              {engine1.fcpCalculation}
+                            <p className="text-xs text-slate-500 leading-relaxed">
+                              Select one or more clinic departments above to compute live Fundamental Counting Principle, Permutations &amp; Combinations, Recursive Wait, and Mathematical Induction verification for {primaryDay.fullDate}.
+                            </p>
+                          </motion.div>
+                        ) : engine1?.status === 'ERROR' || !engine1 ? (
+                          <motion.div
+                            key="algo-error"
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -4 }}
+                            transition={APPLE_SPRING}
+                            className="rounded-2xl bg-white/80 border border-white p-4 text-[13px] text-slate-600 space-y-1 shadow-2xs"
+                          >
+                            <div className="font-semibold text-slate-900">
+                              Guard Triggered
                             </div>
-                          </div>
-
-                          {/* 02 P & C */}
-                          <div className="grid grid-cols-2 gap-2">
-                            <div className="rounded-2xl bg-white/80 border border-white p-3">
-                              <span className="text-[11px] font-bold text-slate-500 uppercase">
-                                02 · P({engine1.eligibleSlotCount},{requiredDepts.length})
-                              </span>
-                              <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
-                                {engine1.permutationTotal.toLocaleString()}
+                            <p className="text-xs text-slate-500">
+                              {engine1?.errorMessage ?? 'Checking open capacity...'}
+                            </p>
+                          </motion.div>
+                        ) : (
+                          <motion.div
+                            key={`algo-stats-${requiredDepts.join('-')}-${selectedRank}`}
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -4 }}
+                            transition={APPLE_SPRING}
+                            className="space-y-2.5"
+                          >
+                            {/* 01 FCP */}
+                            <div className="rounded-2xl bg-white/85 border border-white p-3 space-y-1 shadow-2xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
+                                  01 · FCP (∏ m_k)
+                                </span>
+                                <span className="text-[13px] font-bold text-slate-900 tabular-nums">
+                                  {engine1.fcpTotal.toLocaleString()} raw
+                                </span>
                               </div>
-                              <div className="text-[11px] font-semibold text-[#0A7AFF] tabular-nums">
-                                {engine1.validCount} valid chains
-                              </div>
-                            </div>
-
-                            <div className="rounded-2xl bg-white/80 border border-white p-3">
-                              <span className="text-[11px] font-bold text-slate-500 uppercase">
-                                C({engine1.eligibleSlotCount},{requiredDepts.length})
-                              </span>
-                              <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
-                                {engine1.combinationTotal.toLocaleString()}
-                              </div>
-                              <div className="text-[11px] text-slate-500">
-                                unordered sets
+                              <div className="text-xs text-slate-600 tabular-nums truncate">
+                                {engine1.fcpCalculation}
                               </div>
                             </div>
-                          </div>
 
-                          {/* 03 Recursive Wait */}
-                          <div className="rounded-2xl bg-white/80 border border-white overflow-hidden">
-                            <div className="px-3 py-2 border-b border-slate-200/50 flex items-center justify-between">
-                              <span className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
-                                03 · Recursive Wait (W_k)
-                              </span>
-                              <span className="text-xs font-bold text-[#0A7AFF] tabular-nums">
-                                {engine2?.status === 'SUCCESS'
-                                  ? `W_r = ${engine2.totalWaitMins}m`
-                                  : 'No match'}
-                              </span>
-                            </div>
-
-                            {engine2?.status === 'SUCCESS' && activeSequence ? (
-                              <div className="divide-y divide-slate-200/40 text-xs">
-                                <div className="grid grid-cols-[48px_1fr_54px] px-3 py-1.5 text-[11px] font-semibold text-slate-400 uppercase bg-white/40">
-                                  <span>Step</span>
-                                  <span>Dept · Time</span>
-                                  <span className="text-right">Wait</span>
+                            {/* 02 P & C */}
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="rounded-2xl bg-white/85 border border-white p-3 shadow-2xs">
+                                <span className="text-[11px] font-bold text-slate-500 uppercase">
+                                  02 · P({engine1.eligibleSlotCount},{requiredDepts.length})
+                                </span>
+                                <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                                  {engine1.permutationTotal.toLocaleString()}
                                 </div>
-                                {activeSequence.steps.map((st) => (
-                                  <div
-                                    key={st.slot.slotId}
-                                    className="grid grid-cols-[48px_1fr_54px] items-center px-3 py-2 tabular-nums"
-                                  >
-                                    <span className="font-bold text-slate-700">
-                                      W_{st.stepNumber}
-                                    </span>
-                                    <span className="text-slate-600 truncate">
-                                      {st.slot.deptCode} ·{' '}
-                                      {st.slot.timeLabel.replace(/^0/, '')}
-                                    </span>
-                                    <span className="text-right font-semibold text-slate-900">
-                                      +{st.stepWaitMins}m
-                                    </span>
+                                <div className="text-[11px] font-semibold text-[#0A7AFF] tabular-nums">
+                                  {engine1.validCount} valid chains
+                                </div>
+                              </div>
+
+                              <div className="rounded-2xl bg-white/85 border border-white p-3 shadow-2xs">
+                                <span className="text-[11px] font-bold text-slate-500 uppercase">
+                                  C({engine1.eligibleSlotCount},{requiredDepts.length})
+                                </span>
+                                <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                                  {engine1.combinationTotal.toLocaleString()}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  unordered sets
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* 03 Recursive Wait */}
+                            <div className="rounded-2xl bg-white/85 border border-white overflow-hidden shadow-2xs">
+                              <div className="px-3 py-2 border-b border-slate-200/50 flex items-center justify-between">
+                                <span className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
+                                  03 · Recursive Wait (W_k)
+                                </span>
+                                <span className="text-xs font-bold text-[#0A7AFF] tabular-nums">
+                                  {engine2?.status === 'SUCCESS'
+                                    ? `W_r = ${engine2.totalWaitMins}m`
+                                    : 'No match'}
+                                </span>
+                              </div>
+
+                              {engine2?.status === 'SUCCESS' && activeSequence ? (
+                                <div className="divide-y divide-slate-200/40 text-xs">
+                                  <div className="grid grid-cols-[48px_1fr_54px] px-3 py-1.5 text-[11px] font-semibold text-slate-400 uppercase bg-white/40">
+                                    <span>Step</span>
+                                    <span>Dept · Time</span>
+                                    <span className="text-right">Wait</span>
                                   </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <div className="px-3 py-2.5 text-xs text-amber-700">
-                                {engine2?.errorMessage ??
-                                  'Tap Auto-Optimize to find valid order.'}
-                              </div>
-                            )}
-                          </div>
-
-                          {/* 04 Mathematical & Structural Induction */}
-                          <div className="rounded-2xl bg-white/80 border border-white p-3 space-y-1.5">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
-                                04 · Induction
-                              </span>
-                              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50/90 px-2.5 py-0.5 rounded-full">
-                                {engine2?.status === 'SUCCESS'
-                                  ? 'Verified'
-                                  : 'Pending'}
-                              </span>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-xs pt-0.5 tabular-nums">
-                              <div className="text-slate-500">Base Case (k=1)</div>
-                              <div className="text-right font-semibold text-slate-800">
-                                W₁ ≥ 0
-                              </div>
-                              <div className="text-slate-500">Inductive Step</div>
-                              <div className="text-right font-semibold text-slate-800">
-                                W_k ≥ W_(k-1)
-                              </div>
-                              <div className="text-slate-500">Structural List L</div>
-                              <div className="text-right font-semibold text-slate-800">
-                                Conflict-free
-                              </div>
-                            </div>
-
-                            <AnimatePresence initial={false}>
-                              {showProofDetails &&
-                                engine2?.status === 'SUCCESS' && (
-                                  <motion.div
-                                    initial={{ opacity: 0, height: 0 }}
-                                    animate={{ opacity: 1, height: 'auto' }}
-                                    exit={{ opacity: 0, height: 0 }}
-                                    className="overflow-hidden pt-2 mt-1.5 border-t border-slate-200/60 space-y-2 text-[11px] text-slate-600 leading-relaxed"
-                                  >
-                                    {engine2.structuralInduction && (
-                                      <div className="space-y-1">
-                                        <div className="font-bold text-slate-800">
-                                          Structural Induction
-                                        </div>
-                                        <p>{engine2.structuralInduction.basisStep}</p>
-                                        <p>
-                                          {engine2.structuralInduction.structuralStep}
-                                        </p>
-                                        <p className="font-semibold text-[#0A7AFF]">
-                                          {engine2.structuralInduction.conclusion}
-                                        </p>
-                                      </div>
-                                    )}
-                                    <div className="space-y-1 pt-1 border-t border-slate-200/50">
-                                      <div className="font-bold text-slate-800">
-                                        Mathematical Induction
-                                      </div>
-                                      <p className="whitespace-pre-line">
-                                        {engine2.inductionProofSummary}
-                                      </p>
+                                  {activeSequence.steps.map((st) => (
+                                    <div
+                                      key={st.slot.slotId}
+                                      className="grid grid-cols-[48px_1fr_54px] items-center px-3 py-2 tabular-nums"
+                                    >
+                                      <span className="font-bold text-slate-700">
+                                        W_{st.stepNumber}
+                                      </span>
+                                      <span className="text-slate-600 truncate">
+                                        {st.slot.deptCode} ·{' '}
+                                        {st.slot.timeLabel.replace(/^0/, '')}
+                                      </span>
+                                      <span className="text-right font-semibold text-slate-900">
+                                        +{st.stepWaitMins}m
+                                      </span>
                                     </div>
-                                  </motion.div>
-                                )}
-                            </AnimatePresence>
-                          </div>
-                        </motion.div>
-                      )}
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="px-3 py-2.5 text-xs text-amber-700">
+                                  {engine2?.errorMessage ??
+                                    'Tap Auto-Optimize to find valid order.'}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* 04 Mathematical & Structural Induction */}
+                            <div className="rounded-2xl bg-white/85 border border-white p-3 space-y-1.5 shadow-2xs">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
+                                  04 · Induction
+                                </span>
+                                <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50/90 px-2.5 py-0.5 rounded-full">
+                                  {engine2?.status === 'SUCCESS'
+                                    ? 'Verified'
+                                    : 'Pending'}
+                                </span>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-xs pt-0.5 tabular-nums">
+                                <div className="text-slate-500">Base Case (k=1)</div>
+                                <div className="text-right font-semibold text-slate-800">
+                                  W₁ ≥ 0
+                                </div>
+                                <div className="text-slate-500">Inductive Step</div>
+                                <div className="text-right font-semibold text-slate-800">
+                                  W_k ≥ W_(k-1)
+                                </div>
+                                <div className="text-slate-500">Structural List L</div>
+                                <div className="text-right font-semibold text-slate-800">
+                                  Conflict-free
+                                </div>
+                              </div>
+
+                              <AnimatePresence initial={false}>
+                                {showProofDetails &&
+                                  engine2?.status === 'SUCCESS' && (
+                                    <motion.div
+                                      initial={{ opacity: 0, height: 0 }}
+                                      animate={{ opacity: 1, height: 'auto' }}
+                                      exit={{ opacity: 0, height: 0 }}
+                                      transition={APPLE_SPRING}
+                                      className="overflow-hidden pt-2 mt-1.5 border-t border-slate-200/60 space-y-2 text-[11px] text-slate-600 leading-relaxed"
+                                    >
+                                      {engine2.structuralInduction && (
+                                        <div className="space-y-1">
+                                          <div className="font-bold text-slate-800">
+                                            Structural Induction
+                                          </div>
+                                          <p>{engine2.structuralInduction.basisStep}</p>
+                                          <p>
+                                            {engine2.structuralInduction.structuralStep}
+                                          </p>
+                                          <p className="font-semibold text-[#0A7AFF]">
+                                            {engine2.structuralInduction.conclusion}
+                                          </p>
+                                        </div>
+                                      )}
+                                      <div className="space-y-1 pt-1 border-t border-slate-200/50">
+                                        <div className="font-bold text-slate-800">
+                                          Mathematical Induction
+                                        </div>
+                                        <p className="whitespace-pre-line">
+                                          {engine2.inductionProofSummary}
+                                        </p>
+                                      </div>
+                                    </motion.div>
+                                  )}
+                              </AnimatePresence>
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </div>
 
                     {/* Apple Glossy Pill Buttons */}
