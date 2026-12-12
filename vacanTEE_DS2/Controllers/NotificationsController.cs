@@ -16,31 +16,37 @@ public class NotificationsController : Controller
     [ValidateAntiForgeryToken]
     public IActionResult MarkRead(string id, string? returnUrl = null)
     {
-        _store.MarkNotificationRead(id);
-        if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
-        {
-            return Redirect(returnUrl);
-        }
-        return RedirectToAction("Index", "Home");
+        var user = SessionAuthHelper.GetCurrentUser(HttpContext.Session);
+        if (user is null) return RedirectToAction("Login", "Account");
+
+        _store.MarkNotificationRead(id, user);
+        return RedirectBack(returnUrl);
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
     public IActionResult MarkAllRead(string? returnUrl = null)
     {
-        _store.MarkAllNotificationsRead();
-        if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
-        {
-            return Redirect(returnUrl);
-        }
-        return RedirectToAction("Index", "Home");
+        var user = SessionAuthHelper.GetCurrentUser(HttpContext.Session);
+        if (user is null) return RedirectToAction("Login", "Account");
+
+        _store.MarkAllNotificationsRead(user);
+        return RedirectBack(returnUrl);
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
     public IActionResult Clear(string? returnUrl = null)
     {
-        _store.ClearNotifications();
+        var user = SessionAuthHelper.GetCurrentUser(HttpContext.Session);
+        if (user is null) return RedirectToAction("Login", "Account");
+
+        _store.ClearNotifications(user);
+        return RedirectBack(returnUrl);
+    }
+
+    private IActionResult RedirectBack(string? returnUrl)
+    {
         if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
         {
             return Redirect(returnUrl);

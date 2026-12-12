@@ -176,11 +176,38 @@ public class ClinicStateStore
         return $"pbkdf2:{Convert.ToHexString(salt)}:{Convert.ToHexString(derived)}";
     }
 
+    // ------------------------------------------------------------------
+    // Ownership helpers
+    // ------------------------------------------------------------------
+
+    private static bool IsAdmin(AuthUser user) => user.Role == "Admin";
+
+    private static bool SameEmail(string? a, string? b) =>
+        !string.IsNullOrWhiteSpace(a) && string.Equals(a.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private static bool Owns(PatientAppointment appointment, AuthUser user) => SameEmail(appointment.PatientEmail, user.Email);
+
+    // ------------------------------------------------------------------
+    // Reads. Patients only ever see their own records; admins see everything.
+    // ------------------------------------------------------------------
+
+    /// <summary>Every appointment in the clinic (admin views).</summary>
     public List<PatientAppointment> GetAppointments()
     {
         lock (_lock)
         {
             return _appointments.Select(CloneAppointment).ToList();
+        }
+    }
+
+    public List<PatientAppointment> GetAppointmentsForUser(AuthUser user)
+    {
+        lock (_lock)
+        {
+            return _appointments
+                .Where(a => IsAdmin(user) || Owns(a, user))
+                .Select(CloneAppointment)
+                .ToList();
         }
     }
 
@@ -192,11 +219,25 @@ public class ClinicStateStore
         }
     }
 
-    public List<ClinicNotification> GetNotifications()
+    public List<ScheduleTicket> GetTicketsForUser(AuthUser user)
     {
         lock (_lock)
         {
-            return _notifications.Select(CloneNotification).ToList();
+            return _tickets
+                .Where(t => IsAdmin(user) || SameEmail(t.PatientEmail, user.Email))
+                .Select(CloneTicket)
+                .ToList();
+        }
+    }
+
+    public List<ClinicNotification> GetNotificationsForUser(AuthUser user)
+    {
+        lock (_lock)
+        {
+            return _notifications
+                .Where(n => IsAdmin(user) || SameEmail(n.RecipientEmail, user.Email))
+                .Select(CloneNotification)
+                .ToList();
         }
     }
 
@@ -233,128 +274,340 @@ public class ClinicStateStore
         }
     }
 
+    /// <summary>Slots patients can still request: not closed by an admin and not locked by a doctor-approved booking.</summary>
     public List<ExtendedSlotRecord> GetAvailableSlotRecords()
     {
         lock (_lock)
         {
-            return _slots.Where(s => !s.IsDisabled).Select(CloneSlotRecord).ToList();
+            return _slots.Where(s => s.IsBookable).Select(CloneSlotRecord).ToList();
         }
     }
 
-    public void AddBookedAppointments(IEnumerable<PatientAppointment> items)
+    public ExtendedSlotRecord? FindSlotRecord(string? slotId)
     {
+        if (string.IsNullOrWhiteSpace(slotId)) return null;
         lock (_lock)
         {
-            var list = items.ToList();
-            if (list.Count == 0) return;
-            _appointments.AddRange(list);
-            _queueState.TotalIssued += 1;
+            var slot = _slots.FirstOrDefault(s => s.Slot.SlotId == slotId);
+            return slot is null ? null : CloneSlotRecord(slot);
         }
     }
 
-    public void WithdrawPendingAppointment(string id)
-    {
-        lock (_lock)
-        {
-            var target = _appointments.FirstOrDefault(a => a.Id == id);
-            if (target is null || target.Status == "Confirmed") return;
-            _appointments.Remove(target);
-            _checkedInIds.Remove(id);
-        }
-    }
+    // ------------------------------------------------------------------
+    // Booking
+    // ------------------------------------------------------------------
 
-    public void CheckInAppointment(string id)
+    /// <summary>
+    /// Books one or more slots for a single patient as one all-or-nothing operation.
+    /// Pending requests keep <c>slot.IsOpen = true</c> for other patients until a doctor approves one,
+    /// while still blocking the same patient from rebooking a slot they already hold.
+    /// </summary>
+    public (bool Success, string Message) TryBookAppointments(IReadOnlyList<PatientAppointment> items)
     {
+        if (items is null || items.Count == 0)
+        {
+            return (false, "Select at least one clinic slot to book.");
+        }
+
         lock (_lock)
         {
-            if (_appointments.Any(a => a.Id == id))
+            string owner = items[0].PatientEmail;
+            if (string.IsNullOrWhiteSpace(owner) || items.Any(i => !SameEmail(i.PatientEmail, owner)))
             {
-                _checkedInIds.Add(id);
+                return (false, "Your session could not be verified. Please log in again.");
             }
+
+            var staged = new List<(ExtendedSlotRecord Slot, PatientAppointment Item)>();
+
+            foreach (var item in items)
+            {
+                if (string.IsNullOrWhiteSpace(item.SlotId))
+                {
+                    return (false, "That booking request did not include a clinic slot.");
+                }
+
+                var slot = _slots.FirstOrDefault(s => s.Slot.SlotId == item.SlotId);
+                if (slot is null)
+                {
+                    return (false, $"Slot {item.SlotId} does not exist.");
+                }
+
+                if (staged.Any(x => x.Slot.Slot.SlotId == slot.Slot.SlotId))
+                {
+                    return (false, $"Slot {slot.Slot.SlotId} appears more than once in this request.");
+                }
+
+                var alreadyHeld = _appointments.FirstOrDefault(a => a.IsActive && SameEmail(a.PatientEmail, owner) && a.SlotId == slot.Slot.SlotId);
+                if (alreadyHeld is not null)
+                {
+                    return (false, $"You already have an active ({alreadyHeld.Status.ToLowerInvariant()}) appointment for slot {slot.Slot.SlotId}: {DescribeAppointment(alreadyHeld)}. Withdraw it or wait for a doctor's response before booking it again.");
+                }
+
+                if (slot.IsDisabled)
+                {
+                    return (false, $"Slot {slot.Slot.SlotId} has been closed by the clinic. Please choose another slot.");
+                }
+
+                if (!slot.IsOpen)
+                {
+                    return (false, $"Slot {slot.Slot.SlotId} has already been approved and locked for another patient. Please choose another slot.");
+                }
+
+                int start = slot.Slot.StartMins;
+                int end = start + slot.Slot.DurationMins;
+
+                var conflict = FindOverlapLocked(owner, slot.DayIndex, start, end, null);
+                if (conflict is not null)
+                {
+                    return (false, $"Slot {slot.Slot.SlotId} ({ClinicMockData.FormatTimeRange(start, slot.Slot.DurationMins)}) overlaps your active appointment {DescribeAppointment(conflict)}. Choose a time that does not overlap.");
+                }
+
+                var overlappingStep = staged.FirstOrDefault(x =>
+                    x.Slot.DayIndex == slot.DayIndex
+                    && start < x.Slot.Slot.StartMins + x.Slot.Slot.DurationMins
+                    && end > x.Slot.Slot.StartMins);
+                if (overlappingStep.Slot is not null)
+                {
+                    return (false, $"Slots {overlappingStep.Slot.Slot.SlotId} and {slot.Slot.SlotId} overlap in time, so they cannot be booked together.");
+                }
+
+                staged.Add((slot, item));
+            }
+
+            foreach (var (slot, item) in staged)
+            {
+                item.DayIndex = slot.DayIndex;
+                item.StartMins = slot.Slot.StartMins;
+                item.DurationMins = slot.Slot.DurationMins;
+                item.Status = item.Status == AppointmentStatus.Confirmed ? AppointmentStatus.Confirmed : AppointmentStatus.Pending;
+                _appointments.Add(item);
+
+                // Only doctor-confirmed bookings lock and remove the slot from other patients' choices.
+                if (item.Status == AppointmentStatus.Confirmed)
+                {
+                    slot.IsOpen = false;
+                    DeclineCompetingPendingLocked(slot.Slot.SlotId, item.Id, item.ApprovedBy ?? "Clinic Admin");
+                }
+            }
+
+            IssueQueueTicketsLocked(staged.Count);
+            return (true, string.Empty);
         }
     }
 
-    public void ApproveAppointment(string id, string doctorName)
+    public (bool Success, string Message) WithdrawPendingAppointment(string id, AuthUser user)
+    {
+        lock (_lock)
+        {
+            var target = _appointments.FirstOrDefault(a => a.Id == id && Owns(a, user));
+            if (target is null)
+            {
+                return (false, "That appointment could not be found in your account.");
+            }
+
+            if (target.Status == AppointmentStatus.Confirmed)
+            {
+                return (false, "Approved appointments are locked. File a change ticket to reschedule or cancel instead.");
+            }
+
+            if (target.Status != AppointmentStatus.Pending)
+            {
+                return (false, $"This appointment is already {target.Status.ToLowerInvariant()} and cannot be withdrawn.");
+            }
+
+            _appointments.Remove(target);
+            _checkedInIds.Remove(target.Id);
+            ReleaseSlotLocked(target.SlotId);
+            RetireQueueTicketLocked();
+            return (true, $"Withdrew your pending {target.Title} request. Slot {target.SlotId} is available.");
+        }
+    }
+
+    public (bool Success, string Message) CheckInAppointment(string id, AuthUser user)
+    {
+        lock (_lock)
+        {
+            var target = _appointments.FirstOrDefault(a => a.Id == id && Owns(a, user));
+            if (target is null)
+            {
+                return (false, "That appointment could not be found in your account.");
+            }
+
+            if (!target.IsActive)
+            {
+                return (false, $"A {target.Status.ToLowerInvariant()} appointment cannot be checked in to the queue.");
+            }
+
+            _checkedInIds.Add(target.Id);
+            return (true, $"You are checked in for {target.Title}.");
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Admin review of booking requests
+    // ------------------------------------------------------------------
+
+    public (bool Success, string Message) ApproveAppointment(string id, string doctorName)
     {
         lock (_lock)
         {
             var target = _appointments.FirstOrDefault(a => a.Id == id);
-            if (target is null) return;
-            target.Status = "Confirmed";
-            target.ApprovedBy = doctorName;
+            if (target is null)
+            {
+                return (false, "That booking no longer exists.");
+            }
 
+            if (target.Status != AppointmentStatus.Pending)
+            {
+                return (false, $"This booking is already {target.Status.ToLowerInvariant()}; only pending bookings can be approved.");
+            }
+
+            return ApproveSinglePendingLocked(target, doctorName);
+        }
+    }
+
+    public int ApproveAllPendingAppointments(string doctorName)
+    {
+        lock (_lock)
+        {
+            int count = 0;
+            foreach (var apt in _appointments.Where(a => a.Status == AppointmentStatus.Pending).ToList())
+            {
+                if (apt.Status != AppointmentStatus.Pending) continue;
+                if (ApproveSinglePendingLocked(apt, doctorName).Success)
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+    }
+
+    /// <summary>
+    /// Rejects a pending booking: records the reviewing doctor, keeps/re-opens the slot and notifies the patient.
+    /// </summary>
+    public (bool Success, string Message) DeclineAppointment(string id, string doctorName, string? note = null)
+    {
+        lock (_lock)
+        {
+            var target = _appointments.FirstOrDefault(a => a.Id == id);
+            if (target is null)
+            {
+                return (false, "That booking no longer exists.");
+            }
+
+            if (target.Status != AppointmentStatus.Pending)
+            {
+                return (false, $"This booking is already {target.Status.ToLowerInvariant()}; only pending bookings can be declined.");
+            }
+
+            target.Status = AppointmentStatus.Declined;
+            target.ApprovedBy = doctorName;
+            _checkedInIds.Remove(target.Id);
+            ReleaseSlotLocked(target.SlotId);
+            RetireQueueTicketLocked();
+
+            string detail = string.IsNullOrWhiteSpace(note) ? "Please choose another available slot." : note.Trim();
             PushNotificationLocked(
-                $"{target.Title} Approved",
-                $"{target.PatientName} · {target.DateLabel} at {target.TimeLabel} ({target.DurationMins}m).",
+                $"{target.Title} Declined",
+                $"{target.PatientName} · {target.DateLabel} at {target.TimeLabel} ({target.DurationMins}m). {detail}",
                 doctorName,
                 target.PatientName,
                 target.Title,
-                "approved");
+                NotificationKinds.Declined,
+                target.PatientEmail);
+
+            return (true, $"Declined {target.Title} for {target.PatientName}. Slot {target.SlotId} remains open.");
         }
     }
 
-    public void ApproveAllPendingAppointments(string doctorName)
-    {
-        lock (_lock)
-        {
-            foreach (var apt in _appointments.Where(a => a.Status == "Pending"))
-            {
-                apt.Status = "Confirmed";
-                apt.ApprovedBy = doctorName;
-                PushNotificationLocked(
-                    $"{apt.Title} Approved",
-                    $"{apt.PatientName} · {apt.DateLabel} at {apt.TimeLabel} ({apt.DurationMins}m).",
-                    doctorName,
-                    apt.PatientName,
-                    apt.Title,
-                    "approved");
-            }
-        }
-    }
+    // ------------------------------------------------------------------
+    // Schedule change tickets
+    // ------------------------------------------------------------------
 
-    public ScheduleTicket? FileTicket(
+    public (ScheduleTicket? Ticket, string? Error) FileTicket(
+        AuthUser user,
         string appointmentId,
         string requestType,
-        int? requestedDayIndex,
         string? requestedSlotId,
         string reason)
     {
         lock (_lock)
         {
-            var apt = _appointments.FirstOrDefault(a => a.Id == appointmentId);
-            if (apt is null) return null;
+            if (string.IsNullOrWhiteSpace(reason))
+            {
+                return (null, "Please explain why you need to change this appointment.");
+            }
 
-            var chosenDay = requestedDayIndex.HasValue
-                ? ClinicCatalogService.WeekDays.ElementAtOrDefault(requestedDayIndex.Value) ?? ClinicCatalogService.WeekDays[0]
-                : ClinicCatalogService.WeekDays[0];
-            var chosenSlot = !string.IsNullOrWhiteSpace(requestedSlotId)
-                ? _slots.FirstOrDefault(s => s.Slot.SlotId == requestedSlotId)
-                : null;
+            var apt = _appointments.FirstOrDefault(a => a.Id == appointmentId && Owns(a, user));
+            if (apt is null)
+            {
+                return (null, "That appointment could not be found in your account.");
+            }
 
-            string summary = requestType == "Cancel"
+            if (apt.Status != AppointmentStatus.Confirmed)
+            {
+                return (null, apt.Status == AppointmentStatus.Pending
+                    ? "Only approved appointments need a change ticket. Withdraw a pending request instead."
+                    : $"This appointment is {apt.Status.ToLowerInvariant()}, so it can no longer be changed.");
+            }
+
+            if (_tickets.Any(t => t.AppointmentId == apt.Id && t.Status == "Pending"))
+            {
+                return (null, "A change ticket for this appointment is already pending. Wait for the admin's decision before filing another.");
+            }
+
+            bool isCancel = string.Equals(requestType, "Cancel", StringComparison.OrdinalIgnoreCase);
+            if (!isCancel && !string.Equals(requestType, "Reschedule", StringComparison.OrdinalIgnoreCase))
+            {
+                return (null, "Choose whether to reschedule or cancel this appointment.");
+            }
+
+            ExtendedSlotRecord? target = null;
+            if (!isCancel)
+            {
+                if (string.IsNullOrWhiteSpace(requestedSlotId))
+                {
+                    return (null, "Choose an open clinic slot to reschedule to.");
+                }
+
+                target = _slots.FirstOrDefault(s => s.Slot.SlotId == requestedSlotId);
+                if (target is null)
+                {
+                    return (null, $"Slot {requestedSlotId} does not exist.");
+                }
+
+                var targetError = ValidateRescheduleTargetLocked(apt, target);
+                if (targetError is not null)
+                {
+                    return (null, targetError);
+                }
+            }
+
+            var targetDay = target is null ? null : ClinicCatalogService.WeekDays.ElementAtOrDefault(target.DayIndex);
+            string summary = isCancel
                 ? "Cancel approved appointment"
-                : chosenSlot is not null
-                    ? $"{chosenDay.ShortDate} · {ClinicSlotFormatting.TrimLeadingZero(chosenSlot.Slot.TimeLabel)} ({chosenSlot.Slot.SlotId})"
-                    : $"{chosenDay.ShortDate} · Next open slot";
+                : $"{targetDay?.ShortDate ?? "Selected day"} · {ClinicSlotFormatting.TrimLeadingZero(target!.Slot.TimeLabel)} ({target.Slot.SlotId})";
 
             var ticket = new ScheduleTicket
             {
-                Id = $"TKT-{Random.Shared.Next(1000, 9999)}",
+                Id = NewTicketIdLocked(),
                 AppointmentId = apt.Id,
                 AppointmentTitle = string.IsNullOrEmpty(apt.SlotId) ? apt.Title : $"{apt.Title} ({apt.SlotId})",
                 PatientName = apt.PatientName,
-                RequestType = requestType == "Cancel" ? "Cancel" : "Reschedule",
+                PatientEmail = apt.PatientEmail,
+                RequestType = isCancel ? "Cancel" : "Reschedule",
                 CurrentDateTime = $"{apt.DateLabel} · {apt.TimeLabel}",
-                RequestedDayIndex = requestType == "Reschedule" ? requestedDayIndex : null,
-                RequestedStartMins = requestType == "Reschedule" ? chosenSlot?.Slot.StartMins : null,
-                RequestedSlotId = requestType == "Reschedule" ? chosenSlot?.Slot.SlotId : null,
+                RequestedDayIndex = target?.DayIndex,
+                RequestedStartMins = target?.Slot.StartMins,
+                RequestedSlotId = target?.Slot.SlotId,
                 RequestedSummary = summary,
                 Reason = reason.Trim(),
                 Status = "Pending",
                 CreatedAt = $"Today, {DateTime.Now:h:mm tt}"
             };
 
-            if (_queueState.AutoApproveTickets && CanAutoApproveLocked(ticket, new HashSet<string>()))
+            if (_queueState.AutoApproveTickets && CanAutoApproveLocked(ticket))
             {
                 const string autoApprover = "Clinic Auto-Scheduler";
                 ticket.Status = "Approved";
@@ -362,71 +615,99 @@ public class ClinicStateStore
                 ticket.Automated = true;
                 ticket.AdminNote = "Automatically approved — no schedule conflict detected.";
                 _tickets.Insert(0, ticket);
-                ApplyApprovedTicketLocked(ticket, autoApprover, null, null);
+                ApplyApprovedTicketLocked(ticket, apt, autoApprover, target);
                 PushNotificationLocked(
                     $"Ticket {ticket.Id} Approved",
                     $"{ticket.RequestType} for {ticket.AppointmentTitle} ({ticket.RequestedSummary}).",
                     autoApprover,
                     ticket.PatientName,
                     ticket.AppointmentTitle,
-                    "ticket_approved");
-                return ticket;
+                    NotificationKinds.TicketApproved,
+                    ticket.PatientEmail);
+                return (ticket, null);
             }
 
             _tickets.Insert(0, ticket);
-            return ticket;
+            return (ticket, null);
         }
     }
 
-    public void ApproveTicket(string ticketId, string doctorName, int? overrideDayIndex, string? overrideSlotId, string? adminNote)
+    public (bool Success, string Message) ApproveTicket(string ticketId, string doctorName, string? overrideSlotId, string? adminNote)
     {
         lock (_lock)
         {
             var ticket = _tickets.FirstOrDefault(t => t.Id == ticketId && t.Status == "Pending");
-            if (ticket is null) return;
+            if (ticket is null)
+            {
+                return (false, "That ticket is no longer pending.");
+            }
 
-            int? finalDay = overrideDayIndex ?? ticket.RequestedDayIndex;
-            string? finalSlotId = !string.IsNullOrWhiteSpace(overrideSlotId) ? overrideSlotId : ticket.RequestedSlotId;
-            var chosenSlot = !string.IsNullOrWhiteSpace(finalSlotId)
-                ? _slots.FirstOrDefault(s => s.Slot.SlotId == finalSlotId)
-                : null;
-            var chosenDay = finalDay.HasValue
-                ? ClinicCatalogService.WeekDays.ElementAtOrDefault(finalDay.Value)
-                : null;
+            var apt = _appointments.FirstOrDefault(a => a.Id == ticket.AppointmentId);
+            if (apt is null || apt.Status != AppointmentStatus.Confirmed)
+            {
+                return (false, "The appointment for this ticket is no longer active. Decline the ticket instead.");
+            }
 
-            string updatedSummary = ticket.RequestType == "Cancel"
-                ? ticket.RequestedSummary
-                : chosenDay is not null && chosenSlot is not null
-                    ? $"{chosenDay.ShortDate} · {ClinicSlotFormatting.TrimLeadingZero(chosenSlot.Slot.TimeLabel)} ({chosenSlot.Slot.SlotId})"
-                    : ticket.RequestedSummary;
+            ExtendedSlotRecord? target = null;
+            if (ticket.RequestType == "Reschedule")
+            {
+                string? finalSlotId = !string.IsNullOrWhiteSpace(overrideSlotId) ? overrideSlotId : ticket.RequestedSlotId;
+                if (string.IsNullOrWhiteSpace(finalSlotId))
+                {
+                    return (false, "Choose the slot to move this appointment to before approving.");
+                }
+
+                target = _slots.FirstOrDefault(s => s.Slot.SlotId == finalSlotId);
+                if (target is null)
+                {
+                    return (false, $"Slot {finalSlotId} does not exist.");
+                }
+
+                var targetError = ValidateRescheduleTargetLocked(apt, target);
+                if (targetError is not null)
+                {
+                    return (false, $"Cannot approve: {targetError}");
+                }
+            }
+
+            if (target is not null)
+            {
+                var day = ClinicCatalogService.WeekDays.ElementAtOrDefault(target.DayIndex);
+                ticket.RequestedDayIndex = target.DayIndex;
+                ticket.RequestedSlotId = target.Slot.SlotId;
+                ticket.RequestedStartMins = target.Slot.StartMins;
+                ticket.RequestedSummary = $"{day?.ShortDate ?? "Selected day"} · {ClinicSlotFormatting.TrimLeadingZero(target.Slot.TimeLabel)} ({target.Slot.SlotId})";
+            }
 
             ticket.Status = "Approved";
             ticket.ApprovedBy = doctorName;
-            ticket.RequestedDayIndex = finalDay;
-            ticket.RequestedSlotId = finalSlotId;
-            ticket.RequestedStartMins = chosenSlot?.Slot.StartMins ?? ticket.RequestedStartMins;
-            ticket.RequestedSummary = updatedSummary;
             ticket.AdminNote = string.IsNullOrWhiteSpace(adminNote)
                 ? $"Approved by Dr. {doctorName}."
                 : adminNote.Trim();
 
-            ApplyApprovedTicketLocked(ticket, doctorName, finalDay, finalSlotId);
+            ApplyApprovedTicketLocked(ticket, apt, doctorName, target);
             PushNotificationLocked(
                 $"Ticket {ticket.Id} Approved",
-                $"{ticket.RequestType} for {ticket.AppointmentTitle} ({updatedSummary}).",
+                $"{ticket.RequestType} for {ticket.AppointmentTitle} ({ticket.RequestedSummary}).",
                 doctorName,
                 ticket.PatientName,
                 ticket.AppointmentTitle,
-                "ticket_approved");
+                NotificationKinds.TicketApproved,
+                ticket.PatientEmail);
+
+            return (true, $"Approved ticket {ticket.Id} ({ticket.RequestType.ToLowerInvariant()}).");
         }
     }
 
-    public void DeclineTicket(string ticketId, string doctorName, string? adminNote)
+    public (bool Success, string Message) DeclineTicket(string ticketId, string doctorName, string? adminNote)
     {
         lock (_lock)
         {
             var ticket = _tickets.FirstOrDefault(t => t.Id == ticketId && t.Status == "Pending");
-            if (ticket is null) return;
+            if (ticket is null)
+            {
+                return (false, "That ticket is no longer pending.");
+            }
 
             ticket.Status = "Declined";
             ticket.ApprovedBy = doctorName;
@@ -440,7 +721,10 @@ public class ClinicStateStore
                 doctorName,
                 ticket.PatientName,
                 ticket.AppointmentTitle,
-                "ticket_declined");
+                NotificationKinds.Declined,
+                ticket.PatientEmail);
+
+            return (true, $"Declined ticket {ticket.Id}.");
         }
     }
 
@@ -449,35 +733,40 @@ public class ClinicStateStore
         lock (_lock)
         {
             int processed = 0;
-            var claimed = new HashSet<string>();
 
-            foreach (var ticket in _tickets.Where(t => t.Status == "Pending"))
+            foreach (var ticket in _tickets.Where(t => t.Status == "Pending").ToList())
             {
-                if (!CanAutoApproveLocked(ticket, claimed)) continue;
-                if (!string.IsNullOrEmpty(ticket.RequestedSlotId))
-                {
-                    claimed.Add($"{ticket.RequestedDayIndex ?? 0}:{ticket.RequestedSlotId}");
-                }
+                if (!CanAutoApproveLocked(ticket)) continue;
+
+                var apt = _appointments.First(a => a.Id == ticket.AppointmentId);
+                var target = ticket.RequestType == "Reschedule"
+                    ? _slots.First(s => s.Slot.SlotId == ticket.RequestedSlotId)
+                    : null;
 
                 ticket.Status = "Approved";
                 ticket.ApprovedBy = doctorName;
                 ticket.Automated = true;
                 ticket.AdminNote = $"Batch auto-approved under Dr. {doctorName} without OPD slot conflict.";
 
-                ApplyApprovedTicketLocked(ticket, doctorName, null, null);
+                ApplyApprovedTicketLocked(ticket, apt, doctorName, target);
                 PushNotificationLocked(
                     $"Ticket {ticket.Id} Auto-Approved",
                     $"{ticket.RequestType} for {ticket.AppointmentTitle} ({ticket.RequestedSummary}).",
                     doctorName,
                     ticket.PatientName,
                     ticket.AppointmentTitle,
-                    "ticket_approved");
+                    NotificationKinds.TicketApproved,
+                    ticket.PatientEmail);
                 processed++;
             }
 
             return processed;
         }
     }
+
+    // ------------------------------------------------------------------
+    // Queue
+    // ------------------------------------------------------------------
 
     public void ToggleAutoApproveTickets()
     {
@@ -507,44 +796,78 @@ public class ClinicStateStore
         }
     }
 
-    public void AdvanceQueue()
+    /// <summary>Calls the next ticket. Does nothing (with a message) when no issued ticket is waiting.</summary>
+    public (bool Success, string Message) AdvanceQueue()
     {
         lock (_lock)
         {
+            if (_queueState.NowServing >= _queueState.TotalIssued)
+            {
+                return (false, _queueState.TotalIssued == 0
+                    ? "The queue is idle: no tickets have been issued yet."
+                    : "The queue is caught up: every issued ticket has already been called.");
+            }
+
             _queueState.NowServing += 1;
-            _queueState.TotalIssued = Math.Max(_queueState.TotalIssued, _queueState.NowServing);
             _queueState.LastUpdatedLabel = "Just now";
+            return (true, $"Now serving ticket #{_queueState.NowServing}.");
         }
     }
 
+    /// <summary>Restarts numbering at 0 while keeping one ticket for every booking that is still active.</summary>
     public void ResetQueue()
     {
         lock (_lock)
         {
-            _queueState = new QueueState();
+            _queueState = new QueueState
+            {
+                AutoApproveTickets = _queueState.AutoApproveTickets,
+                IntervalSeconds = _queueState.IntervalSeconds,
+                TotalIssued = _appointments.Count(a => a.IsActive)
+            };
+            _lastAutoAdvanceUtc = DateTime.UtcNow;
         }
     }
 
-    public void AutoCheckInAllConfirmed()
+    public int AutoCheckInAllConfirmed()
     {
         lock (_lock)
         {
-            foreach (var apt in _appointments.Where(a => a.Status == "Confirmed"))
+            int added = 0;
+            foreach (var apt in _appointments.Where(a => a.Status == AppointmentStatus.Confirmed))
             {
-                _checkedInIds.Add(apt.Id);
+                if (_checkedInIds.Add(apt.Id)) added++;
             }
+            return added;
         }
     }
 
-    public void ToggleSlotAvailability(string slotId)
+    // ------------------------------------------------------------------
+    // Slot pool
+    // ------------------------------------------------------------------
+
+    /// <summary>Opens or closes a slot. A slot that holds an active booking cannot be closed.</summary>
+    public (bool Success, string Message) ToggleSlotAvailability(string slotId)
     {
         lock (_lock)
         {
             var slot = _slots.FirstOrDefault(s => s.Slot.SlotId == slotId);
-            if (slot is not null)
+            if (slot is null)
             {
-                slot.IsDisabled = !slot.IsDisabled;
+                return (false, $"Slot {slotId} does not exist.");
             }
+
+            if (!slot.IsDisabled)
+            {
+                var holder = _appointments.FirstOrDefault(a => a.IsActive && a.SlotId == slotId);
+                if (holder is not null)
+                {
+                    return (false, $"Slot {slotId} cannot be closed: it holds a {holder.Status.ToLowerInvariant()} booking for {holder.PatientName}. Decline or cancel that booking first.");
+                }
+            }
+
+            slot.IsDisabled = !slot.IsDisabled;
+            return (true, slot.IsDisabled ? $"Closed slot {slotId}." : $"Re-opened slot {slotId}.");
         }
     }
 
@@ -567,19 +890,51 @@ public class ClinicStateStore
             {
                 return (false, "Choose a day between Mon, Nov 23 and Sun, Nov 29.");
             }
-            if (_slots.Any(s => s.DayIndex == dayIndex && s.Slot.DeptCode == deptCode && s.Slot.StartMins == startMins))
+            int endMins = startMins + dept.DurationMins;
+            if (endMins > 24 * 60)
             {
-                var dayShort = ClinicCatalogService.WeekDays.ElementAtOrDefault(dayIndex)?.ShortDate ?? "selected day";
-                return (false, $"A {deptCode} slot at {ClinicMockData.FormatMinutesTo12Hour(startMins)} on {dayShort} already exists.");
+                return (false, $"A {deptCode} slot starting at {ClinicMockData.FormatMinutesTo12Hour(startMins)} would run past midnight.");
             }
 
-            var dayInfo = ClinicCatalogService.WeekDays.ElementAtOrDefault(dayIndex) ?? ClinicCatalogService.WeekDays[0];
-            string dayTag = dayInfo.Short.ToUpperInvariant();
-            int count = _slots.Count(s => s.DayIndex == dayIndex && s.Slot.DeptCode == deptCode);
-            string slotId = $"PGH-{dayTag}-{deptCode}-{(count + 1):D2}";
+            var dayInfo = ClinicCatalogService.WeekDays[dayIndex];
+
             string resolvedDoc = string.IsNullOrWhiteSpace(doctorName)
                 ? ClinicCatalogService.DefaultDeptDoctors.GetValueOrDefault(deptCode, "Patrick Dimandal")
-                : doctorName;
+                : doctorName.Trim();
+
+            var doctor = ClinicCatalogService.Doctors.FirstOrDefault(d => d.Name == resolvedDoc);
+            if (doctor is null)
+            {
+                return (false, $"Unknown doctor: {resolvedDoc}.");
+            }
+            if (doctor.DeptCode != deptCode)
+            {
+                return (false, $"Dr. {doctor.Name} is assigned to {doctor.DeptCode}, not {deptCode}. Pick a {deptCode} doctor.");
+            }
+
+            if (_slots.Any(s => s.DayIndex == dayIndex && s.Slot.DeptCode == deptCode && s.Slot.StartMins == startMins))
+            {
+                return (false, $"A {deptCode} slot at {ClinicMockData.FormatMinutesTo12Hour(startMins)} on {dayInfo.ShortDate} already exists.");
+            }
+
+            var overlapping = _slots.FirstOrDefault(s =>
+                s.DayIndex == dayIndex
+                && s.DoctorName == resolvedDoc
+                && startMins < s.Slot.StartMins + s.Slot.DurationMins
+                && endMins > s.Slot.StartMins);
+            if (overlapping is not null)
+            {
+                return (false, $"Dr. {resolvedDoc} already has {overlapping.Slot.SlotId} ({ClinicMockData.FormatTimeRange(overlapping.Slot.StartMins, overlapping.Slot.DurationMins)}) on {dayInfo.ShortDate}. Slots for the same doctor cannot overlap.");
+            }
+
+            string dayTag = dayInfo.Short.ToUpperInvariant();
+            int sequence = _slots.Count(s => s.DayIndex == dayIndex && s.Slot.DeptCode == deptCode) + 1;
+            string slotId = $"PGH-{dayTag}-{deptCode}-{sequence:D2}";
+            while (_slots.Any(s => s.Slot.SlotId == slotId))
+            {
+                sequence++;
+                slotId = $"PGH-{dayTag}-{deptCode}-{sequence:D2}";
+            }
 
             _slots.Add(new ExtendedSlotRecord
             {
@@ -606,6 +961,7 @@ public class ClinicStateStore
         lock (_lock)
         {
             _slots = ClinicCatalogService.BuildDefaultExtendedSlots();
+            SyncSlotOpenStateLocked();
         }
     }
 
@@ -619,31 +975,103 @@ public class ClinicStateStore
             _checkedInIds.Clear();
             _queueState = new QueueState();
             _slots = ClinicCatalogService.BuildDefaultExtendedSlots();
+            SyncSlotOpenStateLocked();
         }
     }
 
-    public void MarkNotificationRead(string id)
+    // ------------------------------------------------------------------
+    // Notifications (scoped to the signed-in user; admins manage all)
+    // ------------------------------------------------------------------
+
+    public void MarkNotificationRead(string id, AuthUser user)
     {
         lock (_lock)
         {
-            var notif = _notifications.FirstOrDefault(n => n.Id == id);
+            var notif = _notifications.FirstOrDefault(n => n.Id == id && (IsAdmin(user) || SameEmail(n.RecipientEmail, user.Email)));
             if (notif is not null) notif.Read = true;
         }
     }
 
-    public void MarkAllNotificationsRead()
+    public void MarkAllNotificationsRead(AuthUser user)
     {
         lock (_lock)
         {
-            foreach (var n in _notifications) n.Read = true;
+            foreach (var n in _notifications.Where(n => IsAdmin(user) || SameEmail(n.RecipientEmail, user.Email)))
+            {
+                n.Read = true;
+            }
         }
     }
 
-    public void ClearNotifications()
+    public void ClearNotifications(AuthUser user)
     {
         lock (_lock)
         {
-            _notifications.Clear();
+            _notifications.RemoveAll(n => IsAdmin(user) || SameEmail(n.RecipientEmail, user.Email));
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Internal helpers (callers hold _lock)
+    // ------------------------------------------------------------------
+
+    private (bool Success, string Message) ApproveSinglePendingLocked(PatientAppointment target, string doctorName)
+    {
+        var slot = string.IsNullOrWhiteSpace(target.SlotId)
+            ? null
+            : _slots.FirstOrDefault(s => s.Slot.SlotId == target.SlotId);
+
+        if (slot is not null && !slot.IsOpen)
+        {
+            return (false, $"Slot {target.SlotId} is already locked by another approved booking. Decline this request instead.");
+        }
+
+        target.Status = AppointmentStatus.Confirmed;
+        target.ApprovedBy = doctorName;
+
+        if (slot is not null)
+        {
+            slot.IsOpen = false;
+            DeclineCompetingPendingLocked(slot.Slot.SlotId, target.Id, doctorName);
+        }
+
+        PushNotificationLocked(
+            $"{target.Title} Approved",
+            $"{target.PatientName} · {target.DateLabel} at {target.TimeLabel} ({target.DurationMins}m).",
+            doctorName,
+            target.PatientName,
+            target.Title,
+            NotificationKinds.Approved,
+            target.PatientEmail);
+
+        return (true, $"Approved {target.Title} for {target.PatientName}.");
+    }
+
+    /// <summary>
+    /// Once a slot is approved for one patient, automatically declines any competing pending
+    /// requests from other patients for that same slot so they can pick a different time.
+    /// </summary>
+    private void DeclineCompetingPendingLocked(string slotId, string winnerAppointmentId, string doctorName)
+    {
+        var competing = _appointments
+            .Where(a => a.Status == AppointmentStatus.Pending && a.SlotId == slotId && a.Id != winnerAppointmentId)
+            .ToList();
+
+        foreach (var other in competing)
+        {
+            other.Status = AppointmentStatus.Declined;
+            other.ApprovedBy = doctorName;
+            _checkedInIds.Remove(other.Id);
+            RetireQueueTicketLocked();
+
+            PushNotificationLocked(
+                $"{other.Title} Declined",
+                $"{other.PatientName} · {other.DateLabel} at {other.TimeLabel} ({other.DurationMins}m). This slot was approved for another patient; please book another available slot.",
+                doctorName,
+                other.PatientName,
+                other.Title,
+                NotificationKinds.Declined,
+                other.PatientEmail);
         }
     }
 
@@ -665,69 +1093,148 @@ public class ClinicStateStore
         _queueState.LastUpdatedLabel = DateTime.Now.ToString("h:mm tt");
     }
 
-    private bool CanAutoApproveLocked(ScheduleTicket ticket, HashSet<string> claimedKeys)
+    private void IssueQueueTicketsLocked(int count)
     {
+        _queueState.TotalIssued += count;
+    }
+
+    /// <summary>A booking that no longer holds a slot gives its queue ticket back, never dropping below NowServing.</summary>
+    private void RetireQueueTicketLocked()
+    {
+        _queueState.TotalIssued = Math.Max(_queueState.NowServing, _queueState.TotalIssued - 1);
+    }
+
+    /// <summary>Re-opens a slot unless a doctor-confirmed booking still holds it.</summary>
+    private void ReleaseSlotLocked(string? slotId)
+    {
+        if (string.IsNullOrWhiteSpace(slotId)) return;
+        var slot = _slots.FirstOrDefault(s => s.Slot.SlotId == slotId);
+        if (slot is null) return;
+        if (_appointments.Any(a => a.Status == AppointmentStatus.Confirmed && a.SlotId == slotId)) return;
+        slot.IsOpen = true;
+    }
+
+    /// <summary>Recomputes every slot's IsOpen from doctor-confirmed bookings (used after a slot-pool rebuild).</summary>
+    private void SyncSlotOpenStateLocked()
+    {
+        foreach (var slot in _slots)
+        {
+            slot.IsOpen = !_appointments.Any(a => a.Status == AppointmentStatus.Confirmed && a.SlotId == slot.Slot.SlotId);
+        }
+    }
+
+    private PatientAppointment? FindOverlapLocked(string patientEmail, int dayIndex, int startMins, int endMins, string? ignoreAppointmentId)
+    {
+        return _appointments.FirstOrDefault(a =>
+            a.IsActive
+            && SameEmail(a.PatientEmail, patientEmail)
+            && a.DayIndex == dayIndex
+            && a.Id != ignoreAppointmentId
+            && startMins < a.StartMins + a.DurationMins
+            && endMins > a.StartMins);
+    }
+
+    private static string DescribeAppointment(PatientAppointment a) =>
+        $"{a.Title} ({ClinicMockData.FormatTimeRange(a.StartMins, a.DurationMins)}, {a.DateLabel})";
+
+    /// <summary>Returns why an appointment cannot move to the target slot, or null when the move is allowed.</summary>
+    private string? ValidateRescheduleTargetLocked(PatientAppointment apt, ExtendedSlotRecord target)
+    {
+        string id = target.Slot.SlotId;
+
+        if (string.Equals(id, apt.SlotId, StringComparison.Ordinal))
+        {
+            return "You already hold that slot. Choose a different slot to reschedule.";
+        }
+        if (target.IsDisabled)
+        {
+            return $"Slot {id} has been closed by the clinic.";
+        }
+        if (!target.IsOpen)
+        {
+            return $"Slot {id} is already booked. Choose another open slot.";
+        }
+        if (!string.IsNullOrEmpty(apt.DeptCode) && target.Slot.DeptCode != apt.DeptCode)
+        {
+            return $"A reschedule must stay in the same department ({apt.DeptCode}); slot {id} belongs to {target.Slot.DeptCode}.";
+        }
+
+        var conflict = FindOverlapLocked(
+            apt.PatientEmail,
+            target.DayIndex,
+            target.Slot.StartMins,
+            target.Slot.StartMins + target.Slot.DurationMins,
+            apt.Id);
+        if (conflict is not null)
+        {
+            return $"Slot {id} overlaps another active appointment: {DescribeAppointment(conflict)}.";
+        }
+
+        return null;
+    }
+
+    private bool CanAutoApproveLocked(ScheduleTicket ticket)
+    {
+        var apt = _appointments.FirstOrDefault(a => a.Id == ticket.AppointmentId);
+        if (apt is null || apt.Status != AppointmentStatus.Confirmed) return false;
         if (ticket.RequestType == "Cancel") return true;
         if (string.IsNullOrEmpty(ticket.RequestedSlotId)) return false;
 
-        var openSlot = _slots.FirstOrDefault(s => !s.IsDisabled && s.Slot.SlotId == ticket.RequestedSlotId);
-        if (openSlot is null) return false;
-
-        int targetDay = ticket.RequestedDayIndex ?? 0;
-        string key = $"{targetDay}:{ticket.RequestedSlotId}";
-        if (claimedKeys.Contains(key)) return false;
-
-        int reqStart = openSlot.Slot.StartMins;
-        int reqEnd = reqStart + openSlot.Slot.DurationMins;
-
-        bool hasConflict = _appointments.Any(apt =>
-        {
-            if (apt.Id == ticket.AppointmentId || apt.DayIndex != targetDay) return false;
-            int aptEnd = apt.StartMins + apt.DurationMins;
-            return reqStart < aptEnd && reqEnd > apt.StartMins;
-        });
-
-        return !hasConflict;
+        var target = _slots.FirstOrDefault(s => s.Slot.SlotId == ticket.RequestedSlotId);
+        return target is not null && ValidateRescheduleTargetLocked(apt, target) is null;
     }
 
-    private void ApplyApprovedTicketLocked(ScheduleTicket ticket, string approverName, int? overrideDay, string? overrideSlotId)
+    /// <summary>
+    /// Cancel: the appointment becomes "Cancelled" and its slot re-opens.
+    /// Reschedule: the new slot closes (and auto-declines competing pending requests) and the previous slot re-opens.
+    /// </summary>
+    private void ApplyApprovedTicketLocked(ScheduleTicket ticket, PatientAppointment apt, string approverName, ExtendedSlotRecord? target)
     {
-        if (ticket.RequestType == "Cancel")
+        _checkedInIds.Remove(apt.Id);
+
+        if (ticket.RequestType == "Cancel" || target is null)
         {
-            _appointments.RemoveAll(a => a.Id == ticket.AppointmentId);
-            _checkedInIds.Remove(ticket.AppointmentId);
+            string? heldSlotId = apt.SlotId;
+            apt.Status = AppointmentStatus.Cancelled;
+            apt.ApprovedBy = approverName;
+            ReleaseSlotLocked(heldSlotId);
+            RetireQueueTicketLocked();
             return;
         }
 
-        int dayIdx = overrideDay ?? ticket.RequestedDayIndex ?? 0;
-        string? slotId = !string.IsNullOrWhiteSpace(overrideSlotId) ? overrideSlotId : ticket.RequestedSlotId;
-        var chosenDay = ClinicCatalogService.WeekDays.ElementAtOrDefault(dayIdx) ?? ClinicCatalogService.WeekDays[0];
-        var chosenSlot = !string.IsNullOrWhiteSpace(slotId)
-            ? _slots.FirstOrDefault(s => s.Slot.SlotId == slotId)
-            : null;
+        string? previousSlotId = apt.SlotId;
+        var day = ClinicCatalogService.WeekDays.ElementAtOrDefault(target.DayIndex) ?? ClinicCatalogService.WeekDays[0];
+        var deptShort = ClinicCatalogService.Departments.TryGetValue(target.Slot.DeptCode, out var ext)
+            ? ext.ShortName
+            : target.Slot.DeptCode;
 
-        foreach (var apt in _appointments.Where(a => a.Id == ticket.AppointmentId))
+        apt.DayIndex = day.Index;
+        apt.DateLabel = day.ShortDate;
+        apt.DayNum = day.Day;
+        apt.Status = AppointmentStatus.Confirmed;
+        apt.ApprovedBy = approverName;
+        apt.Title = deptShort;
+        apt.DeptCode = target.Slot.DeptCode;
+        apt.PersonInCharge = target.DoctorName;
+        apt.DurationMins = target.Slot.DurationMins;
+        apt.StartMins = target.Slot.StartMins;
+        apt.TimeLabel = ClinicSlotFormatting.TrimLeadingZero(target.Slot.TimeLabel);
+        apt.SlotId = target.Slot.SlotId;
+
+        target.IsOpen = false;
+        DeclineCompetingPendingLocked(target.Slot.SlotId, apt.Id, approverName);
+        ReleaseSlotLocked(previousSlotId);
+    }
+
+    private string NewTicketIdLocked()
+    {
+        string id;
+        do
         {
-            apt.DayIndex = chosenDay.Index;
-            apt.DateLabel = chosenDay.ShortDate;
-            apt.DayNum = chosenDay.Day;
-            apt.Status = "Confirmed";
-            apt.ApprovedBy = approverName;
-
-            if (chosenSlot is not null)
-            {
-                var deptShort = ClinicCatalogService.Departments.TryGetValue(chosenSlot.Slot.DeptCode, out var ext)
-                    ? ext.ShortName
-                    : chosenSlot.Slot.DeptCode;
-                apt.Title = deptShort;
-                apt.DeptCode = chosenSlot.Slot.DeptCode;
-                apt.PersonInCharge = chosenSlot.DoctorName;
-                apt.DurationMins = chosenSlot.Slot.DurationMins;
-                apt.StartMins = chosenSlot.Slot.StartMins;
-                apt.TimeLabel = ClinicSlotFormatting.TrimLeadingZero(chosenSlot.Slot.TimeLabel);
-                apt.SlotId = chosenSlot.Slot.SlotId;
-            }
+            id = $"TKT-{Random.Shared.Next(1000, 9999)}";
         }
+        while (_tickets.Any(t => t.Id == id));
+        return id;
     }
 
     private void PushNotificationLocked(
@@ -736,11 +1243,13 @@ public class ClinicStateStore
         string approvedBy,
         string? patientName,
         string? appointmentTitle,
-        string kind)
+        string kind,
+        string recipientEmail)
     {
         _notifications.Insert(0, new ClinicNotification
         {
             Id = $"notif-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}-{Random.Shared.Next(1000, 9999)}",
+            RecipientEmail = recipientEmail,
             Title = title,
             Message = message,
             ApprovedBy = approvedBy,
@@ -769,6 +1278,7 @@ public class ClinicStateStore
     {
         Id = a.Id,
         PatientName = a.PatientName,
+        PatientEmail = a.PatientEmail,
         Title = a.Title,
         DeptCode = a.DeptCode,
         PersonInCharge = a.PersonInCharge,
@@ -791,6 +1301,7 @@ public class ClinicStateStore
         AppointmentId = t.AppointmentId,
         AppointmentTitle = t.AppointmentTitle,
         PatientName = t.PatientName,
+        PatientEmail = t.PatientEmail,
         RequestType = t.RequestType,
         CurrentDateTime = t.CurrentDateTime,
         RequestedDayIndex = t.RequestedDayIndex,
@@ -808,6 +1319,7 @@ public class ClinicStateStore
     private static ClinicNotification CloneNotification(ClinicNotification n) => new()
     {
         Id = n.Id,
+        RecipientEmail = n.RecipientEmail,
         Title = n.Title,
         Message = n.Message,
         ApprovedBy = n.ApprovedBy,
@@ -832,6 +1344,7 @@ public class ClinicStateStore
         DoctorName = s.DoctorName,
         DayIndex = s.DayIndex,
         Session = s.Session,
-        IsDisabled = s.IsDisabled
+        IsDisabled = s.IsDisabled,
+        IsOpen = s.IsOpen
     };
 }

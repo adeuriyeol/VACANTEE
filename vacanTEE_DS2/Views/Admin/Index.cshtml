@@ -111,9 +111,12 @@
                 }
                 else
                 {
-                    foreach (var apt in Model.Appointments)
+                    // Pending requests first so the admin sees what needs a decision.
+                    foreach (var apt in Model.Appointments.OrderBy(a => a.Status == "Pending" ? 0 : 1))
                     {
                         var isApproved = apt.Status == "Confirmed";
+                        var isDeclined = apt.Status == "Declined";
+                        var isCancelled = apt.Status == "Cancelled";
                         <div class="admin-approval-row">
                             <div>
                                 <div class="admin-apt-title-row">
@@ -132,15 +135,36 @@
                                     <span>@(!string.IsNullOrEmpty(apt.ApprovedBy) ? $"Approved by Dr. {apt.ApprovedBy} · Locked" : "Approved · Locked")</span>
                                 </span>
                             }
+                            else if (isDeclined)
+                            {
+                                <span class="status-pill is-red">
+                                    <partial name="_Icon" model='("x-circle", "icon-3xs")' />
+                                    <span>@(!string.IsNullOrEmpty(apt.ApprovedBy) ? $"Declined by Dr. {apt.ApprovedBy}" : "Declined")</span>
+                                </span>
+                            }
+                            else if (isCancelled)
+                            {
+                                <span class="status-pill is-slate">Cancelled</span>
+                            }
                             else
                             {
-                                <form asp-controller="Admin" asp-action="ApproveAppointment" method="post">
-                                    <input type="hidden" name="id" value="@apt.Id" />
-                                    <button type="submit" class="btn-apple-primary-xs">
-                                        <partial name="_Icon" model='("check", "icon-xs")' />
-                                        <span>Approve &amp; Lock</span>
-                                    </button>
-                                </form>
+                                <div class="admin-ticket-actions">
+                                    <form asp-controller="Admin" asp-action="ApproveAppointment" method="post">
+                                        <input type="hidden" name="id" value="@apt.Id" />
+                                        <button type="submit" class="btn-apple-primary-xs">
+                                            <partial name="_Icon" model='("check", "icon-xs")' />
+                                            <span>Approve &amp; Lock</span>
+                                        </button>
+                                    </form>
+
+                                    <form asp-controller="Admin" asp-action="DeclineAppointment" method="post">
+                                        <input type="hidden" name="id" value="@apt.Id" />
+                                        <button type="submit" class="btn-danger-soft-sm">
+                                            <partial name="_Icon" model='("x", "icon-xs")' />
+                                            <span>Decline</span>
+                                        </button>
+                                    </form>
+                                </div>
                             }
                         </div>
                     }
@@ -173,14 +197,6 @@
             </div>
         </div>
 
-        @if (!string.IsNullOrEmpty(Model.BatchMessage))
-        {
-            <div class="alert-blue">
-                <partial name="_Icon" model='("check-circle", "icon-sm shrink-0")' />
-                <span>@Model.BatchMessage</span>
-            </div>
-        }
-
         <div class="apple-glass admin-panel-card">
             @if (Model.Tickets.Count == 0)
             {
@@ -191,6 +207,7 @@
                 <div class="admin-rows-list">
                     @foreach (var tkt in Model.Tickets)
                     {
+                        var ticketDept = Model.Appointments.FirstOrDefault(a => a.Id == tkt.AppointmentId)?.DeptCode;
                         <div class="admin-ticket-item">
                             <div class="admin-ticket-top">
                                 <div class="ticket-row-left">
@@ -217,7 +234,6 @@
                                     <div class="admin-ticket-actions">
                                         <form asp-controller="Admin" asp-action="ApproveTicket" method="post">
                                             <input type="hidden" name="ticketId" value="@tkt.Id" />
-                                            <input type="hidden" name="overrideDayIndex" value="@tkt.RequestedDayIndex" />
                                             <input type="hidden" name="overrideSlotId" value="@tkt.RequestedSlotId" />
                                             <input type="hidden" name="adminNote" value="Approved by Dr. @activeDoctor." />
                                             <button type="submit" class="btn-emerald-sm">
@@ -252,34 +268,18 @@
                                     <input type="hidden" name="ticketId" value="@tkt.Id" />
 
                                     <div>
-                                        <label class="ticket-field-label">Assign Day</label>
-                                        <select name="overrideDayIndex" class="ticket-select-sm">
-                                            @foreach (var d in Model.WeekDays)
-                                            {
-                                                if (d.Index == (tkt.RequestedDayIndex ?? 0))
-                                                {
-                                                    <option value="@d.Index" selected>@d.ShortDate</option>
-                                                }
-                                                else
-                                                {
-                                                    <option value="@d.Index">@d.ShortDate</option>
-                                                }
-                                            }
-                                        </select>
-                                    </div>
-
-                                    <div>
                                         <label class="ticket-field-label">Assign Slot</label>
                                         <select name="overrideSlotId" class="ticket-select-sm">
-                                            @foreach (var s in Model.OpenSlots)
+                                            @foreach (var s in Model.OpenSlots.Where(o => o.Slot.DeptCode == ticketDept))
                                             {
+                                                var slotDay = Model.WeekDays.ElementAtOrDefault(s.DayIndex)?.ShortDate ?? "";
                                                 if (s.Slot.SlotId == tkt.RequestedSlotId)
                                                 {
-                                                    <option value="@s.Slot.SlotId" selected>@s.Slot.SlotId · @s.Slot.TimeLabel</option>
+                                                    <option value="@s.Slot.SlotId" selected>@slotDay · @s.Slot.SlotId · @s.Slot.TimeLabel</option>
                                                 }
                                                 else
                                                 {
-                                                    <option value="@s.Slot.SlotId">@s.Slot.SlotId · @s.Slot.TimeLabel</option>
+                                                    <option value="@s.Slot.SlotId">@slotDay · @s.Slot.SlotId · @s.Slot.TimeLabel</option>
                                                 }
                                             }
                                         </select>
@@ -368,7 +368,11 @@
                 </div>
 
                 <div class="roster-list">
-                    @foreach (var apt in Model.Appointments)
+                    @if (!Model.Appointments.Any(a => a.IsActive))
+                    {
+                        <div class="empty-table-cell">No active bookings in the queue.</div>
+                    }
+                    @foreach (var apt in Model.Appointments.Where(a => a.IsActive))
                     {
                         var isChecked = Model.CheckedInIds.Contains(apt.Id);
                         <div class="roster-row">
@@ -442,10 +446,6 @@
 
                 <button type="submit" class="btn-apple-primary-xs" style="height: 2.25rem;">+ Add Slot</button>
 
-                @if (!string.IsNullOrEmpty(Model.SlotFormMessage))
-                {
-                    <span class="slot-form-msg">@Model.SlotFormMessage</span>
-                }
             </form>
 
             <!-- Date Filter Bar -->
@@ -476,17 +476,21 @@
                     .ThenBy(s => s.Slot.StartMins))
                 {
                     var dayLabel = Model.WeekDays.ElementAtOrDefault(slot.DayIndex)?.ShortDate ?? "Mon, Nov 23";
+                    // Closed by an admin > held by a booking > open.
+                    var slotState = slot.IsDisabled ? "closed" : !slot.IsOpen ? "booked" : "open";
                     <form asp-controller="Admin" asp-action="ToggleSlot" method="post">
                         <input type="hidden" name="slotId" value="@slot.Slot.SlotId" />
                         <input type="hidden" name="slotDayFilter" value="@Model.SlotDayFilter" />
-                        <button type="submit" class="slot-toggle-card @(slot.IsDisabled ? "is-closed" : "is-open")">
+                        <button type="submit"
+                                class="slot-toggle-card is-@slotState"
+                                title="@(slotState == "booked" ? "Held by an active booking — decline or cancel it before closing this slot" : "Click to open or close this slot")">
                             <div class="slot-toggle-left">
                                 <div class="slot-toggle-title">@dayLabel · @slot.Slot.DeptCode</div>
                                 <div class="slot-toggle-doc">@slot.DoctorName</div>
                                 <div class="slot-toggle-time tabular-nums">@ClinicMockData.FormatTimeRange(slot.Slot.StartMins, slot.Slot.DurationMins) (@slot.Slot.SlotId)</div>
                             </div>
-                            <span class="slot-state-badge @(slot.IsDisabled ? "is-closed" : "is-open")">
-                                @(slot.IsDisabled ? "Closed" : "Open")
+                            <span class="slot-state-badge is-@slotState">
+                                @(slotState == "closed" ? "Closed" : slotState == "booked" ? "Booked" : "Open")
                             </span>
                         </button>
                     </form>

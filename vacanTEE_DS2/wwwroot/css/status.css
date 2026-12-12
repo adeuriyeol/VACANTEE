@@ -1,0 +1,81 @@
+/* Flash banners (success / warning / error) and slot-pool "Booked" state.
+   Kept separate from site.css so the status additions are easy to review. */
+
+.flash-stack {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 0.75rem;
+}
+
+.flash-stack.is-floating {
+    position: fixed;
+    top: 1rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 90;
+    width: min(32rem, calc(100vw - 2rem));
+    margin-bottom: 0;
+}
+
+.flash-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 1.125rem;
+    border-radius: 1rem;
+    border: 1px solid transparent;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.4;
+    box-shadow: 0 8px 24px -16px rgba(15, 23, 42, 0.35);
+}
+
+.flash-banner-inner {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+}
+
+.flash-banner-close {
+    border: none;
+    background: transparent;
+    color: inherit;
+    opacity: 0.7;
+    cursor: pointer;
+    padding: 0.125rem;
+    flex-shrink: 0;
+}
+
+.flash-banner-close:hover {
+    opacity: 1;
+}
+
+.flash-banner.is-success {
+    background: rgba(236, 253, 245, 0.96);
+    border-color: #a7f3d0;
+    color: #065f46;
+}
+
+.flash-banner.is-warning {
+    background: rgba(255, 251, 235, 0.97);
+    border-color: #fde68a;
+    color: #92400e;
+}
+
+.flash-banner.is-error {
+    background: rgba(254, 242, 242, 0.97);
+    border-color: #fecaca;
+    color: #b91c1c;
+}
+
+/* Slot pool: a slot held by an active booking */
+.slot-toggle-card.is-booked {
+    background: rgba(255, 251, 235, 0.9);
+    border-color: #fde68a;
+}
+
+.slot-state-badge.is-booked {
+    background: #fef3c7;
+    color: #b45309;
+}

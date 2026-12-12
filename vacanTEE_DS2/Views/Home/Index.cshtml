@@ -142,7 +142,8 @@
                     <div class="upcoming-rows">
                         @foreach (var apt in Model.SortedUpcoming)
                         {
-                            var isChecked = Model.CheckedInIds.Contains(apt.Id);
+                            var isDeclined = apt.Status == "Declined";
+                            var isChecked = apt.IsActive && Model.CheckedInIds.Contains(apt.Id);
                             var isConfirmed = apt.Status == "Confirmed";
                             <a asp-controller="Appointments"
                                asp-action="Index"
@@ -161,6 +162,10 @@
                                             {
                                                 <text> · @apt.SlotId</text>
                                             }
+                                            @if (isDeclined && !string.IsNullOrEmpty(apt.ApprovedBy))
+                                            {
+                                                <text> · Reviewed by Dr. @apt.ApprovedBy</text>
+                                            }
                                         </div>
                                     </div>
                                 </div>
@@ -171,9 +176,9 @@
                                 </div>
 
                                 <div class="col-span-3 upcoming-status-cell">
-                                    <span class="status-pill @(isChecked ? "is-blue" : isConfirmed ? "is-emerald" : "is-amber")">
+                                    <span class="status-pill @(isDeclined ? "is-red" : isChecked ? "is-blue" : isConfirmed ? "is-emerald" : "is-amber")">
                                         <span class="status-pill-dot"></span>
-                                        <span>@(isChecked ? "Checked In" : apt.Status)</span>
+                                        <span>@(isDeclined ? "Declined" : isChecked ? "Checked In" : apt.Status)</span>
                                     </span>
                                     <partial name="_Icon" model='("chevron-right", "icon-sm text-slate-300")' />
                                 </div>

@@ -38,17 +38,18 @@ public static class SessionAuthHelper
         ClinicStateStore store,
         string activeNav)
     {
-        var appointments = store.GetAppointments();
-        var tickets = store.GetTickets();
+        // Patients only see their own records; admins see the whole clinic.
+        var appointments = store.GetAppointmentsForUser(user);
+        var tickets = store.GetTicketsForUser(user);
         var availableSlots = store.GetAvailableSlotRecords();
 
         return new WorkspaceShellViewModel
         {
             CurrentUser = user,
             ActiveNav = activeNav,
-            Notifications = store.GetNotifications(),
+            Notifications = store.GetNotificationsForUser(user),
             PendingTicketCount = tickets.Count(t => t.Status == "Pending"),
-            PendingAppointmentCount = appointments.Count(a => a.Status == "Pending"),
+            PendingAppointmentCount = appointments.Count(a => a.Status == AppointmentStatus.Pending),
             ScheduleModal = new ScheduleModalViewModel
             {
                 InitialDayIndex = 0,

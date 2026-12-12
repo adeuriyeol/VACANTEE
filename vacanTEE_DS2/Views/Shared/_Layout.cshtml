@@ -13,6 +13,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/status.css" asp-append-version="true" />
 </head>
 <body class="vacantee-body">
 @if (shell is not null)
@@ -135,6 +136,8 @@
                     <partial name="_NotificationPanel" model="shell" />
                 </div>
 
+                <partial name="_FlashMessages" model='"inline"' />
+
                 <div class="page-fade-in">
                     @RenderBody()
                 </div>
@@ -146,6 +149,7 @@
 }
 else
 {
+    <partial name="_FlashMessages" model='"floating"' />
     @RenderBody()
 }
 

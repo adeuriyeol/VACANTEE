@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using vacanTEE_DS2.Models;
 using vacanTEE_DS2.Services;
 using vacanTEE_DS2.ViewModels;
 
@@ -21,11 +22,16 @@ public class QueueController : Controller
         var user = SessionAuthHelper.GetCurrentUser(HttpContext.Session);
         if (user is null) return RedirectToAction("Login", "Account");
 
-        var appointments = _store.GetAppointments();
+        // Only this patient's active visits count; declined and cancelled visits can't be queued.
+        var appointments = _store.GetAppointmentsForUser(user)
+            .Where(a => a.IsActive)
+            .OrderBy(a => a.DayIndex)
+            .ThenBy(a => a.StartMins)
+            .ToList();
         var queueState = _store.GetQueueState();
         var checkedInIds = _store.GetCheckedInIds();
 
-        var nextConfirmed = appointments.FirstOrDefault(a => a.Status == "Confirmed") ?? appointments.FirstOrDefault();
+        var nextConfirmed = appointments.FirstOrDefault(a => a.Status == AppointmentStatus.Confirmed) ?? appointments.FirstOrDefault();
         bool isCheckedIn = nextConfirmed is not null && checkedInIds.Contains(nextConfirmed.Id);
         int patientsAhead = Math.Max(0, queueState.TotalIssued - queueState.NowServing);
         int estimatedWait = patientsAhead * 3 + (nextConfirmed?.WaitMins ?? 0);
@@ -51,7 +57,16 @@ public class QueueController : Controller
         var user = SessionAuthHelper.GetCurrentUser(HttpContext.Session);
         if (user is null) return RedirectToAction("Login", "Account");
 
-        _store.CheckInAppointment(id);
+        var (success, message) = _store.CheckInAppointment(id, user);
+        if (success)
+        {
+            TempData.Success(message);
+        }
+        else
+        {
+            TempData.Warning($"Check-in blocked: {message}");
+        }
+
         if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
         {
             return Redirect(returnUrl);

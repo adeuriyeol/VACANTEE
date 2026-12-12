@@ -18,9 +18,28 @@ public class RegisteredPatientAccount
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
+/// <summary>Appointment lifecycle states stored in <see cref="PatientAppointment.Status"/>.</summary>
+public static class AppointmentStatus
+{
+    public const string Pending = "Pending";
+    public const string Confirmed = "Confirmed";
+    public const string Declined = "Declined";
+    public const string Cancelled = "Cancelled";
+}
+
+/// <summary>Notification kinds. Declined notifications share one red style in the UI.</summary>
+public static class NotificationKinds
+{
+    public const string Approved = "approved";
+    public const string TicketApproved = "ticket_approved";
+    public const string Declined = "ticket_declined";
+}
+
 public class ClinicNotification
 {
     public string Id { get; set; } = string.Empty;
+    /// <summary>Email of the patient this notification is for. Admins see every notification.</summary>
+    public string RecipientEmail { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
     public string ApprovedBy { get; set; } = string.Empty;
@@ -35,6 +54,8 @@ public class PatientAppointment
 {
     public string Id { get; set; } = string.Empty;
     public string PatientName { get; set; } = string.Empty;
+    /// <summary>Email of the signed-in account that owns this booking (used for ownership checks).</summary>
+    public string PatientEmail { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string? DeptCode { get; set; }
     public string PersonInCharge { get; set; } = string.Empty;
@@ -45,10 +66,14 @@ public class PatientAppointment
     public int DayIndex { get; set; }
     public int StartMins { get; set; }
     public string TimeLabel { get; set; } = string.Empty;
-    public string Status { get; set; } = "Pending"; // "Confirmed" | "Pending"
+    public string Status { get; set; } = AppointmentStatus.Pending; // Pending | Confirmed | Declined | Cancelled
+    /// <summary>Doctor who approved the booking, or reviewed it when it was declined.</summary>
     public string? ApprovedBy { get; set; }
     public string? SlotId { get; set; }
     public int? WaitMins { get; set; }
+
+    /// <summary>True while the booking still holds its slot (Pending or Confirmed).</summary>
+    public bool IsActive => Status == AppointmentStatus.Pending || Status == AppointmentStatus.Confirmed;
 }
 
 public class ScheduleTicket
@@ -57,6 +82,7 @@ public class ScheduleTicket
     public string AppointmentId { get; set; } = string.Empty;
     public string AppointmentTitle { get; set; } = string.Empty;
     public string PatientName { get; set; } = string.Empty;
+    public string PatientEmail { get; set; } = string.Empty;
     public string RequestType { get; set; } = "Reschedule"; // "Reschedule" | "Cancel"
     public string CurrentDateTime { get; set; } = string.Empty;
     public int? RequestedDayIndex { get; set; }
@@ -103,7 +129,18 @@ public class ExtendedSlotRecord
     public string DoctorName { get; set; } = string.Empty;
     public int DayIndex { get; set; }
     public string Session { get; set; } = "Morning OPD";
+
+    /// <summary>Closed by an admin (slot pool toggle). Independent of bookings.</summary>
     public bool IsDisabled { get; set; }
+
+    /// <summary>
+    /// False while an active (Pending or Confirmed) appointment holds this slot, so it is hidden from
+    /// the schedule modal and calendar. Restored to true when that booking is withdrawn, declined or cancelled.
+    /// </summary>
+    public bool IsOpen { get; set; } = true;
+
+    /// <summary>True when patients can book the slot: not closed by an admin and not already booked.</summary>
+    public bool IsBookable => IsOpen && !IsDisabled;
 
     public string CompactTimeRange => ClinicSlotFormatting.CompactRange(Slot.StartMins, Slot.DurationMins);
 }

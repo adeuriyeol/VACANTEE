@@ -108,7 +108,6 @@ public class AppointmentsViewModel : IHasWorkspaceShell
     public string SearchQuery { get; set; } = string.Empty;
     public string StatusFilter { get; set; } = "all"; // "all" | "Confirmed" | "Pending"
     public string? HighlightedId { get; set; }
-    public string? TicketNotice { get; set; }
     public List<PatientAppointment> FilteredAppointments { get; set; } = new();
     public List<PatientAppointment> AllAppointments { get; set; } = new();
     public List<ScheduleTicket> Tickets { get; set; } = new();
@@ -133,8 +132,6 @@ public class AdminViewModel : IHasWorkspaceShell
     public WorkspaceShellViewModel Shell { get; set; } = new();
     public string Section { get; set; } = "overview"; // "overview" | "tickets" | "queue" | "slots"
     public int SlotDayFilter { get; set; } = 0; // -1 = ALL
-    public string? BatchMessage { get; set; }
-    public string? SlotFormMessage { get; set; }
     public List<PatientAppointment> Appointments { get; set; } = new();
     public List<PatientAppointment> PendingAppointments { get; set; } = new();
     public List<PatientAppointment> ApprovedAppointments { get; set; } = new();

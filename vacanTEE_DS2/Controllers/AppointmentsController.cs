@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
+using vacanTEE_DS2.Models;
 using vacanTEE_DS2.Services;
 using vacanTEE_DS2.ViewModels;
 
@@ -7,6 +8,15 @@ namespace vacanTEE_DS2.Controllers;
 
 public class AppointmentsController : Controller
 {
+    private static readonly string[] StatusFilters =
+    [
+        "all",
+        AppointmentStatus.Confirmed,
+        AppointmentStatus.Pending,
+        AppointmentStatus.Declined,
+        AppointmentStatus.Cancelled
+    ];
+
     private readonly ClinicStateStore _store;
 
     public AppointmentsController(ClinicStateStore store)
@@ -23,7 +33,13 @@ public class AppointmentsController : Controller
         var user = SessionAuthHelper.GetCurrentUser(HttpContext.Session);
         if (user is null) return RedirectToAction("Login", "Account");
 
-        var allAppointments = _store.GetAppointments();
+        if (!StatusFilters.Contains(statusFilter))
+        {
+            statusFilter = "all";
+        }
+
+        // Scoped to the signed-in patient (admins see everything).
+        var allAppointments = _store.GetAppointmentsForUser(user);
         var filtered = allAppointments.Where(a =>
         {
             if (statusFilter != "all" && a.Status != statusFilter) return false;
@@ -43,10 +59,9 @@ public class AppointmentsController : Controller
             SearchQuery = searchQuery,
             StatusFilter = statusFilter,
             HighlightedId = highlightedId,
-            TicketNotice = TempData["TicketNotice"] as string ?? TempData["ScheduleNotice"] as string,
             FilteredAppointments = filtered,
             AllAppointments = allAppointments,
-            Tickets = _store.GetTickets(),
+            Tickets = _store.GetTicketsForUser(user),
             AvailableSlots = _store.GetAvailableSlotRecords()
         };
 
@@ -60,7 +75,16 @@ public class AppointmentsController : Controller
         var user = SessionAuthHelper.GetCurrentUser(HttpContext.Session);
         if (user is null) return RedirectToAction("Login", "Account");
 
-        _store.WithdrawPendingAppointment(id);
+        var (success, message) = _store.WithdrawPendingAppointment(id, user);
+        if (success)
+        {
+            TempData.Success(message);
+        }
+        else
+        {
+            TempData.Warning(message);
+        }
+
         return RedirectToAction("Index");
     }
 
@@ -69,22 +93,24 @@ public class AppointmentsController : Controller
     public IActionResult FileTicket(
         string appointmentId,
         string requestType,
-        int? requestedDayIndex,
         string? requestedSlotId,
         string reason)
     {
         var user = SessionAuthHelper.GetCurrentUser(HttpContext.Session);
         if (user is null) return RedirectToAction("Login", "Account");
 
-        if (!string.IsNullOrWhiteSpace(reason))
+        var (ticket, error) = _store.FileTicket(user, appointmentId, requestType, requestedSlotId, reason);
+        if (ticket is null)
         {
-            var ticket = _store.FileTicket(appointmentId, requestType, requestedDayIndex, requestedSlotId, reason);
-            if (ticket is not null)
-            {
-                TempData["TicketNotice"] = ticket.Status == "Approved"
-                    ? $"Ticket {ticket.Id} automatically approved."
-                    : $"Ticket filed for {ticket.AppointmentTitle}. Pending Admin approval.";
-            }
+            TempData.Warning($"Ticket not filed: {error}");
+        }
+        else if (ticket.Status == "Approved")
+        {
+            TempData.Success($"Ticket {ticket.Id} automatically approved.");
+        }
+        else
+        {
+            TempData.Success($"Ticket filed for {ticket.AppointmentTitle}. Pending Admin approval.");
         }
 
         return RedirectToAction("Index");
@@ -96,7 +122,7 @@ public class AppointmentsController : Controller
         var user = SessionAuthHelper.GetCurrentUser(HttpContext.Session);
         if (user is null) return RedirectToAction("Login", "Account");
 
-        var appointments = _store.GetAppointments();
+        var appointments = _store.GetAppointmentsForUser(user);
         var sb = new StringBuilder();
         sb.AppendLine("vacanTEE — Patient Appointment Itinerary");
         sb.AppendLine("UP-PGH Outpatient Department");
@@ -104,7 +130,13 @@ public class AppointmentsController : Controller
         for (int i = 0; i < appointments.Count; i++)
         {
             var a = appointments[i];
-            var statusText = a.Status == "Confirmed" ? "Approved (Locked)" : "Pending Approval";
+            var statusText = a.Status switch
+            {
+                AppointmentStatus.Confirmed => "Approved (Locked)",
+                AppointmentStatus.Declined => "Declined",
+                AppointmentStatus.Cancelled => "Cancelled",
+                _ => "Pending Approval"
+            };
             var slotSuffix = string.IsNullOrEmpty(a.SlotId) ? "" : $" | Slot {a.SlotId}";
             sb.AppendLine($"{i + 1}. {a.Title} ({a.DurationMins} mins) | {a.DateLabel} at {a.TimeLabel} | {a.PersonInCharge} | {statusText}{slotSuffix}");
         }

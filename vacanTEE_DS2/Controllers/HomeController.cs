@@ -30,15 +30,24 @@ namespace vacanTEE_DS2.Controllers
                 return RedirectToAction("Index", "Admin", new { section = "overview" });
             }
 
-            var appointments = _store.GetAppointments();
-            var sorted = appointments
+            // Only this patient's records. Active visits drive the counters and the "Up next" card;
+            // declined visits stay listed (red) so the patient sees the decision, but never count as upcoming.
+            var appointments = _store.GetAppointmentsForUser(user);
+            var active = appointments
+                .Where(a => a.IsActive)
                 .OrderBy(a => a.DayIndex)
                 .ThenBy(a => a.StartMins)
                 .ToList();
+            var declined = appointments
+                .Where(a => a.Status == AppointmentStatus.Declined)
+                .OrderBy(a => a.DayIndex)
+                .ThenBy(a => a.StartMins)
+                .ToList();
+            var sorted = active.Concat(declined).ToList();
 
-            var nextUp = sorted.FirstOrDefault(a => a.Status == "Confirmed") ?? sorted.FirstOrDefault();
+            var nextUp = active.FirstOrDefault(a => a.Status == AppointmentStatus.Confirmed) ?? active.FirstOrDefault();
 
-            var prepTips = sorted
+            var prepTips = active
                 .Where(a => !string.IsNullOrEmpty(a.DeptCode) && ClinicCatalogService.Departments.ContainsKey(a.DeptCode!))
                 .Select(a => ClinicCatalogService.Departments[a.DeptCode!].PrepInstruction)
                 .Distinct()
@@ -59,9 +68,9 @@ namespace vacanTEE_DS2.Controllers
             {
                 Shell = SessionAuthHelper.BuildShell(user, _store, "home"),
                 FirstName = user.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "Patient",
-                UpcomingCount = appointments.Count,
-                ConfirmedCount = appointments.Count(a => a.Status == "Confirmed"),
-                PendingCount = appointments.Count(a => a.Status == "Pending"),
+                UpcomingCount = active.Count,
+                ConfirmedCount = active.Count(a => a.Status == AppointmentStatus.Confirmed),
+                PendingCount = active.Count(a => a.Status == AppointmentStatus.Pending),
                 SortedUpcoming = sorted,
                 NextUp = nextUp,
                 CheckedInIds = _store.GetCheckedInIds(),

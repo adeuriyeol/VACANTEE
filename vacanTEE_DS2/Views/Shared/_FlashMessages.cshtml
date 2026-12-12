@@ -1,0 +1,28 @@
+@model string?
+@{
+    // Model "floating" pins the banners to the top of the page (used when there is no workspace shell, e.g. login).
+    var floating = Model == "floating";
+    var banners = new (string Key, string Css, string Icon, string Role)[]
+    {
+        ("Error", "is-error", "x-circle", "alert"),
+        ("Warning", "is-warning", "alert-circle", "alert"),
+        ("Success", "is-success", "check-circle", "status")
+    };
+}
+@foreach (var banner in banners)
+{
+    if (TempData[banner.Key] is string message && !string.IsNullOrWhiteSpace(message))
+    {
+        <div class="flash-stack@(floating ? " is-floating" : "")" data-flash>
+            <div class="flash-banner @banner.Css" role="@banner.Role">
+                <div class="flash-banner-inner">
+                    <partial name="_Icon" model='(banner.Icon, "icon-sm shrink-0")' />
+                    <span>@message</span>
+                </div>
+                <button type="button" class="flash-banner-close" aria-label="Dismiss message" onclick="this.closest('[data-flash]').remove()">
+                    <partial name="_Icon" model='("x", "icon-sm")' />
+                </button>
+            </div>
+        </div>
+    }
+}

@@ -2,7 +2,9 @@
 @model AppointmentsViewModel
 @{
     ViewData["Title"] = "Appointments — vacanTEE";
-    var firstConfirmed = Model.AllAppointments.FirstOrDefault(a => a.Status == "Confirmed");
+    // Offer "+ New Change Ticket" only for an approved visit that has no ticket waiting for review.
+    var firstConfirmed = Model.AllAppointments.FirstOrDefault(a =>
+        a.Status == "Confirmed" && !Model.Tickets.Any(t => t.AppointmentId == a.Id && t.Status == "Pending"));
     var slotsJson = JsonSerializer.Serialize(
         Model.AvailableSlots.Select(s => new
         {
@@ -37,19 +39,6 @@
         </div>
     </div>
 
-    @if (!string.IsNullOrEmpty(Model.TicketNotice))
-    {
-        <div class="alert-emerald" data-dismissible-alert>
-            <div class="alert-inner">
-                <partial name="_Icon" model='("check-circle", "icon-sm shrink-0 text-emerald-600")' />
-                <span>@Model.TicketNotice</span>
-            </div>
-            <button type="button" data-dismiss-alert class="alert-close-btn">
-                <partial name="_Icon" model='("x", "icon-sm")' />
-            </button>
-        </div>
-    }
-
     <!-- Search & Status Filter -->
     <form asp-controller="Appointments" asp-action="Index" method="get" class="appointments-filter-bar">
         <div class="search-input-box">
@@ -68,7 +57,9 @@
                 {
                     ("all", "All"),
                     ("Confirmed", "Approved"),
-                    ("Pending", "Pending")
+                    ("Pending", "Pending"),
+                    ("Declined", "Declined"),
+                    ("Cancelled", "Cancelled")
                 };
             }
             @foreach (var st in statuses)
@@ -113,6 +104,11 @@
                         {
                             var isHighlighted = apt.Id == Model.HighlightedId;
                             var isApproved = apt.Status == "Confirmed";
+                            var isPending = apt.Status == "Pending";
+                            var isDeclined = apt.Status == "Declined";
+                            var isCancelled = apt.Status == "Cancelled";
+                            var pillClass = isApproved ? "is-emerald" : isDeclined ? "is-red" : isCancelled ? "is-slate" : "is-amber";
+                            var pillText = isApproved ? "Approved" : isDeclined ? "Declined" : isCancelled ? "Cancelled" : "Pending";
                             var hasPendingTicket = Model.Tickets.Any(t => t.AppointmentId == apt.Id && t.Status == "Pending");
                             <tr class="@(isHighlighted ? "is-highlighted" : "")">
                                 <td>
@@ -128,16 +124,20 @@
                                 </td>
                                 <td>
                                     <div class="status-stack">
-                                        <span class="status-pill @(isApproved ? "is-emerald" : "is-amber")">
+                                        <span class="status-pill @pillClass">
                                             @if (isApproved)
                                             {
                                                 <partial name="_Icon" model='("lock", "icon-3xs")' />
                                             }
-                                            <span>@(isApproved ? "Approved" : "Pending")</span>
+                                            <span>@pillText</span>
                                         </span>
                                         @if (isApproved && !string.IsNullOrEmpty(apt.ApprovedBy))
                                         {
                                             <span class="approved-by-caption">Approved by Dr. @apt.ApprovedBy</span>
+                                        }
+                                        @if (isDeclined && !string.IsNullOrEmpty(apt.ApprovedBy))
+                                        {
+                                            <span class="approved-by-caption">Reviewed by Dr. @apt.ApprovedBy</span>
                                         }
                                     </div>
                                 </td>
@@ -168,7 +168,7 @@
                                             </button>
                                         }
                                     }
-                                    else
+                                    else if (isPending)
                                     {
                                         <form asp-controller="Appointments" asp-action="Withdraw" method="post" style="display: inline;">
                                             <input type="hidden" name="id" value="@apt.Id" />
@@ -177,6 +177,10 @@
                                                 <span>Withdraw</span>
                                             </button>
                                         </form>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted-xs">@(isDeclined ? "Declined — book another slot" : "Cancelled")</span>
                                     }
                                 </td>
                             </tr>
