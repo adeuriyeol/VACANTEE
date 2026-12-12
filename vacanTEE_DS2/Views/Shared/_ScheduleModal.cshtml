@@ -39,6 +39,7 @@
 
 <form id="modal-itinerary-form" asp-controller="Schedule" asp-action="BookItinerary" method="post" class="hidden">
     <input type="hidden" name="dayIndex" id="modal-itinerary-day-index" />
+    <input type="hidden" name="arrivalMins" id="modal-itinerary-arrival-mins" value="480" />
     <input type="hidden" name="returnUrl" value="@returnUrl" />
     <div id="modal-itinerary-inputs"></div>
 </form>

@@ -215,12 +215,15 @@ public class Engine1Dto
     public string Status { get; set; } = "SUCCESS";
     public string? ErrorMessage { get; set; }
     public string FcpCalculation { get; set; } = string.Empty;
-    public int FcpTotal { get; set; }
+    public long FcpTotal { get; set; }
     public string PermutationCalculation { get; set; } = string.Empty;
     public long PermutationTotal { get; set; }
     public string CombinationCalculation { get; set; } = string.Empty;
     public long CombinationTotal { get; set; }
+    /// <summary>n: eligible open slots in the required departments at or after arrival.</summary>
     public int EligibleSlotCount { get; set; }
+    /// <summary>r: number of procedures requested.</summary>
+    public int RequiredCount { get; set; }
     public int ValidCount { get; set; }
 }
 
@@ -244,6 +247,12 @@ public class EvaluatedScheduleDto
     public string FinishLabel { get; set; } = string.Empty;
     public List<ScheduleStepDto> Steps { get; set; } = new();
     public List<string> RecursiveTrace { get; set; } = new();
+
+    /// <summary>Closed-form sum and zero-delay theorem verification for this schedule.</summary>
+    public InductionCheckResult InductionCheck { get; set; } = new();
+
+    /// <summary>Mathematical-induction explanation text for this schedule (one claim per line).</summary>
+    public string InductionProofSummary { get; set; } = string.Empty;
 }
 
 public class ScheduleStepDto

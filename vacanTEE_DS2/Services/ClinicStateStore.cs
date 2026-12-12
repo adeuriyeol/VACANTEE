@@ -557,9 +557,15 @@ public class ClinicStateStore
             {
                 return (false, "Enter a valid HH:MM time.");
             }
-            if (!ClinicCatalogService.Departments.TryGetValue(deptCode, out var dept))
+            if (string.IsNullOrWhiteSpace(deptCode)
+                || !ClinicCatalogService.Departments.TryGetValue(deptCode.Trim().ToUpperInvariant(), out var dept))
             {
                 return (false, "Invalid department code.");
+            }
+            deptCode = dept.Code;
+            if (dayIndex < 0 || dayIndex >= ClinicCatalogService.WeekDays.Count)
+            {
+                return (false, "Choose a day between Mon, Nov 23 and Sun, Nov 29.");
             }
             if (_slots.Any(s => s.DayIndex == dayIndex && s.Slot.DeptCode == deptCode && s.Slot.StartMins == startMins))
             {

@@ -110,8 +110,11 @@
                 <div class="ds2-test-row">
                     <div>
                         <div class="ds2-test-title-row">
-                            <span class="ds2-pass-badge">
-                                <partial name="_Icon" model='("check-circle", "icon-xs")' />
+                            <span class="ds2-pass-badge@(tc.Passed ? "" : " is-fail")">
+                                @if (tc.Passed)
+                                {
+                                    <partial name="_Icon" model='("check-circle", "icon-xs")' />
+                                }
                                 <span>@(tc.Passed ? "PASS" : "FAIL")</span>
                             </span>
                             <span class="ds2-test-id">@tc.Id</span>

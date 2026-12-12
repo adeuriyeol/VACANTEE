@@ -670,6 +670,7 @@
 
         const itineraryForm = document.getElementById('modal-itinerary-form');
         const itineraryDayInput = document.getElementById('modal-itinerary-day-index');
+        const itineraryArrivalInput = document.getElementById('modal-itinerary-arrival-mins');
         const itineraryInputsWrap = document.getElementById('modal-itinerary-inputs');
 
         let activeRequestCounter = 0;
@@ -698,17 +699,30 @@
                         selectedDoctor: state.selectedDoctor,
                     }),
                 });
-                if (!res.ok || reqId !== activeRequestCounter) return;
+                if (reqId !== activeRequestCounter) return;
+                if (!res.ok) {
+                    setEngineFailure('The schedule service could not process this request. Please adjust your selection and try again.');
+                    return;
+                }
                 const data = await res.json();
                 state.engine1 = data.engine1;
                 state.engine2 = data.engine2;
                 state.selectedRank = 1;
+            } catch {
+                if (reqId === activeRequestCounter) {
+                    setEngineFailure('Unable to reach the schedule service. Check your connection and try again.');
+                }
             } finally {
                 if (reqId === activeRequestCounter) {
                     state.loading = false;
                     renderAll();
                 }
             }
+        }
+
+        function setEngineFailure(message) {
+            state.engine1 = { status: 'ERROR', errorMessage: message };
+            state.engine2 = null;
         }
 
         async function optimizeOrderFromServer() {
@@ -728,7 +742,10 @@
                         selectedDoctor: state.selectedDoctor,
                     }),
                 });
-                if (!res.ok) return;
+                if (!res.ok) {
+                    setEngineFailure('Unable to optimize the department order for this selection.');
+                    return;
+                }
                 const data = await res.json();
                 if (Array.isArray(data.bestDepts)) {
                     state.requiredDepts = data.bestDepts;
@@ -740,6 +757,8 @@
                         state.feedback = `Evaluated ${data.testedOrdersCount} orderings — best sequence achieves ${data.engine2.totalWaitMins}m wait.`;
                     }
                 }
+            } catch {
+                setEngineFailure('Unable to reach the schedule service. Check your connection and try again.');
             } finally {
                 state.optimizing = false;
                 renderAll();
@@ -757,19 +776,15 @@
         function submitItinerary(seq) {
             if (!itineraryForm || !itineraryDayInput || !itineraryInputsWrap || !seq) return;
             itineraryDayInput.value = String(state.selectedDayIndex);
+            if (itineraryArrivalInput) itineraryArrivalInput.value = String(state.arrivalMins);
             itineraryInputsWrap.innerHTML = '';
+            // Only slot IDs are posted; the server re-validates the itinerary and recomputes every wait time.
             (seq.steps || []).forEach((step) => {
                 const idIn = document.createElement('input');
                 idIn.type = 'hidden';
                 idIn.name = 'slotIds';
                 idIn.value = step.slotId;
                 itineraryInputsWrap.appendChild(idIn);
-
-                const waitIn = document.createElement('input');
-                waitIn.type = 'hidden';
-                waitIn.name = 'stepWaits';
-                waitIn.value = String(step.stepWaitMins || 0);
-                itineraryInputsWrap.appendChild(waitIn);
             });
             itineraryForm.submit();
         }
@@ -1194,58 +1209,98 @@
 
             const activeSeq = getActiveSequence();
             const isSuccess = e2 && e2.status === 'SUCCESS' && activeSeq;
+            const fmt = (value) => Number(value).toLocaleString('en-US');
+            const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
+            // RESULTS SECTION: every figure below is computed by C# Engine 1 / Engine 2 on the server.
             let html = `
+                <div class="algo-section-title">Results</div>
                 <div class="algo-box">
-                    <div class="algo-box-label">01 · FCP</div>
+                    <div class="algo-box-label">01 · FCP (Fundamental Counting Principle)</div>
                     <div class="algo-box-formula tabular-nums">${escapeHtml(e1.fcpCalculation)}</div>
                 </div>
                 <div class="algo-box">
-                    <div class="algo-box-label">02 · P(n, r) &amp; C(n, r)</div>
+                    <div class="algo-box-label keep-case">02 · P(n, r) · n = ${escapeHtml(plural(e1.eligibleSlotCount, 'open slot'))}, r = ${escapeHtml(plural(e1.requiredCount, 'procedure'))}</div>
                     <div class="algo-box-formula tabular-nums">${escapeHtml(e1.permutationCalculation)}</div>
-                    <div class="algo-box-sub tabular-nums">${escapeHtml(e1.combinationCalculation)}</div>
+                </div>
+                <div class="algo-box">
+                    <div class="algo-box-label keep-case">03 · C(n, r) cross-check</div>
+                    <div class="algo-box-formula tabular-nums">${escapeHtml(e1.combinationCalculation)}</div>
+                    <div class="algo-box-sub">Each unordered selection can be arranged r! ways, so C(n, r) × r! = P(n, r).</div>
+                </div>
+                <div class="algo-box">
+                    <div class="algo-box-label">04 · Valid schedules</div>
+                    <div class="algo-box-formula tabular-nums">${escapeHtml(plural(e1.validCount, 'valid schedule'))} of ${escapeHtml(fmt(e1.permutationTotal))} ordered arrangements</div>
+                    <div class="algo-box-sub">Valid = exact department order, first start ≥ arrival, and no overlapping intervals.</div>
                 </div>
             `;
 
             if (isSuccess) {
+                const check = activeSeq.inductionCheck || {};
+                const summaryLines = String(activeSeq.inductionProofSummary || e2.inductionProofSummary || '')
+                    .split(/\r?\n/)
+                    .filter((line) => line.trim().length > 0);
+                const traceItems = (activeSeq.recursiveTrace || [])
+                    .map((line) => `<li class="tabular-nums">${escapeHtml(line)}</li>`)
+                    .join('');
+                const closedBadge = check.closedFormMatches ? 'Verified' : 'Mismatch';
+                const zeroBadge = check.zeroDelayTheoremHolds ? 'Verified' : 'Violated';
+
                 html += `
                     <div class="algo-box">
-                        <div class="algo-box-label">03 · RECURSIVE WAIT (W_k)</div>
+                        <div class="algo-box-label">05 · Optimal schedule · rank ${escapeHtml(activeSeq.rank)} of ${escapeHtml(e1.validCount)}</div>
                         <div class="algo-box-formula tabular-nums">
-                            Total Wait W_r = ${activeSeq.totalWaitMins} mins · ${escapeHtml(activeSeq.finishLabel)}
+                            Total Wait W_r = ${escapeHtml(activeSeq.totalWaitMins)} mins · finishes ${escapeHtml(activeSeq.finishLabel)}
                         </div>
-                        <div class="algo-box-sub">
-                            Evaluated ${e1.validCount} feasible itinerary path${e1.validCount === 1 ? '' : 's'}.
-                        </div>
+                        <div class="algo-box-sub">Ranked by lowest W_r, then earliest finish, then slot ID.</div>
+                    </div>
+
+                    <div class="algo-section-title">Explanation</div>
+                    <div class="algo-box">
+                        <div class="algo-box-label keep-case">06 · Recursive W_k trace</div>
+                        <div class="algo-box-sub">W_1 = max(0, Start_1 − T_arrival) · W_k = W_(k−1) + max(0, Start_k − End_(k−1))</div>
+                        <ol class="algo-trace-list">${traceItems}</ol>
                     </div>
                     <div class="algo-box">
-                        <div class="algo-box-label">04 · INDUCTION</div>
-                        <div class="algo-box-sub">${escapeHtml(e2.inductionProofSummary)}</div>
+                        <div class="algo-box-label">07 · Closed form · ${escapeHtml(closedBadge)}</div>
+                        <div class="algo-box-formula tabular-nums">${escapeHtml(check.closedFormExplanation || '')}</div>
+                    </div>
+                    <div class="algo-box">
+                        <div class="algo-box-label">08 · Induction · zero-delay check · ${escapeHtml(zeroBadge)}</div>
+                        <div class="algo-box-formula">${escapeHtml(check.zeroDelayExplanation || '')}</div>
+                        <div class="algo-box-sub">${escapeHtml(summaryLines[0] || '')}</div>
                     </div>
                 `;
 
-                if (state.showProofDetails && e2.structuralInduction) {
+                if (state.showProofDetails) {
                     const si = e2.structuralInduction;
                     const traceRows = (activeSeq.steps || [])
                         .map(
                             (st) => `
                             <tr>
-                                <td>Step ${st.stepNumber}</td>
+                                <td>Step ${escapeHtml(st.stepNumber)}</td>
                                 <td>${escapeHtml(st.deptCode)} (${escapeHtml(st.timeLabel)})</td>
-                                <td class="tabular-nums">+${st.stepWaitMins}m</td>
-                                <td class="tabular-nums">${st.cumulativeWaitMins}m</td>
+                                <td class="tabular-nums">+${escapeHtml(st.stepWaitMins)}m</td>
+                                <td class="tabular-nums">${escapeHtml(st.cumulativeWaitMins)}m</td>
                             </tr>
                         `
                         )
                         .join('');
-
-                    html += `
-                        <div class="proof-drawer">
+                    const summaryHtml = summaryLines.map((line) => `<div>${escapeHtml(line)}</div>`).join('');
+                    const structuralHtml = si
+                        ? `
                             <div><strong>Property:</strong> ${escapeHtml(si.property)}</div>
                             <div><strong>Basis:</strong> ${escapeHtml(si.basisStep)}</div>
                             <div><strong>Hypothesis:</strong> ${escapeHtml(si.inductiveHypothesis)}</div>
                             <div><strong>Step:</strong> ${escapeHtml(si.structuralStep)}</div>
                             <div><strong>Conclusion:</strong> ${escapeHtml(si.conclusion)}</div>
+                        `
+                        : '';
+
+                    html += `
+                        <div class="proof-drawer">
+                            ${summaryHtml}
+                            ${structuralHtml}
                             <table class="induction-table">
                                 <thead>
                                     <tr><th>k</th><th>Slot</th><th>w_k</th><th>W_k</th></tr>
@@ -1258,7 +1313,7 @@
             } else {
                 html += `
                     <div class="algo-error-box">
-                        <span>${escapeHtml((e2 && e2.errorMessage) || 'Selected departments overlap or cannot finish strictly sequentially after your arrival time.')}</span>
+                        <span>${escapeHtml((e2 && e2.errorMessage) || 'No valid schedule exists for this date, arrival time, and department order.')}</span>
                     </div>
                 `;
             }

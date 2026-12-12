@@ -46,8 +46,14 @@ public class ScheduleController : Controller
     }
 
     [HttpPost]
-    public IActionResult Compute([FromBody] ScheduleComputeRequestDto request)
+    public IActionResult Compute([FromBody] ScheduleComputeRequestDto? request)
     {
+        // An empty or malformed JSON body must produce a clean 400, never an exception.
+        if (request is null)
+        {
+            return BadRequest(new { error = "A JSON request body with requiredDepts and arrivalMins is required." });
+        }
+
         var filteredSlots = FilterSlotsForDayAndDoctor(request.DayIndex, request.SelectedDoctor);
         var result = _coordinator.ComputeSchedule(
             filteredSlots,
@@ -57,8 +63,13 @@ public class ScheduleController : Controller
     }
 
     [HttpPost]
-    public IActionResult OptimizeOrder([FromBody] ScheduleComputeRequestDto request)
+    public IActionResult OptimizeOrder([FromBody] ScheduleComputeRequestDto? request)
     {
+        if (request is null)
+        {
+            return BadRequest(new { error = "A JSON request body with requiredDepts and arrivalMins is required." });
+        }
+
         var depts = request.RequiredDepts ?? new List<string>();
         if (depts.Count < 1 || depts.Count > 5)
         {
@@ -122,24 +133,46 @@ public class ScheduleController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     public IActionResult BookItinerary(
-        [FromForm] string[] slotIds,
-        [FromForm] int[] stepWaits,
+        [FromForm] string[]? slotIds,
         int dayIndex,
+        int arrivalMins = 480,
         string? returnUrl = null)
     {
         var user = SessionAuthHelper.GetCurrentUser(HttpContext.Session);
         if (user is null) return RedirectToAction("Login", "Account");
 
-        var dayInfo = ClinicCatalogService.WeekDays.ElementAtOrDefault(dayIndex) ?? ClinicCatalogService.WeekDays[0];
-        var availableById = _store.GetAvailableSlotRecords().ToDictionary(s => s.Slot.SlotId, s => s);
+        // The itinerary is re-validated and re-scored on the server with Engine 1 + Engine 2.
+        // Wait times posted by the browser are never trusted or stored.
+        var availableById = _store.GetAvailableSlotRecords()
+            .GroupBy(s => s.Slot.SlotId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var ordered = new List<ExtendedSlotRecord>();
+        foreach (var id in slotIds ?? [])
+        {
+            if (!availableById.TryGetValue(id, out var record))
+            {
+                TempData["ScheduleNotice"] = "One of the selected slots is no longer available. Please recompute your itinerary.";
+                return RedirectAfterBooking(returnUrl);
+            }
+            ordered.Add(record);
+        }
+
+        var evaluation = _coordinator.EvaluateItinerary(ordered, arrivalMins);
+        if (!evaluation.IsValid)
+        {
+            TempData["ScheduleNotice"] = evaluation.Error;
+            return RedirectAfterBooking(returnUrl);
+        }
+
         bool isAdmin = user.Role == "Admin";
         var booked = new List<PatientAppointment>();
 
-        for (int i = 0; i < slotIds.Length; i++)
+        for (int i = 0; i < ordered.Count; i++)
         {
-            if (!availableById.TryGetValue(slotIds[i], out var slotRecord)) continue;
+            var slotRecord = ordered[i];
+            var dayInfo = ClinicCatalogService.WeekDays.ElementAtOrDefault(slotRecord.DayIndex) ?? ClinicCatalogService.WeekDays[0];
             var dept = ClinicCatalogService.Departments.GetValueOrDefault(slotRecord.Slot.DeptCode);
-            int waitMins = i < stepWaits.Length ? stepWaits[i] : 0;
 
             booked.Add(new PatientAppointment
             {
@@ -158,11 +191,18 @@ public class ScheduleController : Controller
                 Status = isAdmin ? "Confirmed" : "Pending",
                 ApprovedBy = isAdmin ? (user.DoctorName ?? user.Name) : null,
                 SlotId = slotRecord.Slot.SlotId,
-                WaitMins = waitMins
+                WaitMins = evaluation.Steps[i].StepWaitMins
             });
         }
 
         _store.AddBookedAppointments(booked);
+        TempData["ScheduleNotice"] =
+            $"Scheduled {booked.Count} procedure{(booked.Count == 1 ? "" : "s")} with a total wait of {evaluation.TotalWaitMins} min{(isAdmin ? " — Approved" : " — Pending Admin Approval")}.";
+        return RedirectAfterBooking(returnUrl);
+    }
+
+    private IActionResult RedirectAfterBooking(string? returnUrl)
+    {
         if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
         {
             return Redirect(returnUrl);

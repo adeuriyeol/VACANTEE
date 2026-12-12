@@ -23,4 +23,13 @@ public class Engine2Result
 
     /// <summary>Mathematical Induction verification summary for the UI Explanation Section.</summary>
     public string InductionProofSummary { get; set; } = string.Empty;
+
+    /// <summary>Closed-form and zero-delay verification of the optimal schedule.</summary>
+    public InductionCheckResult? InductionCheck { get; set; }
+
+    /// <summary>
+    /// Every valid schedule, ranked by lowest W_r, then earliest finish, then slot-ID order.
+    /// Index 0 is the optimal schedule.
+    /// </summary>
+    public List<RankedSchedule> RankedSchedules { get; set; } = new();
 }

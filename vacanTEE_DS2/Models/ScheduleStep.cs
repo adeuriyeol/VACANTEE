@@ -19,4 +19,6 @@ public class ScheduleStep
 
     /// <summary>Cumulative wait/idle delay W_k (in minutes) accumulated up to and including this step.</summary>
     public int CumulativeWaitMins { get; set; }
+
+    public int StepWaitMins { get; set; }
 }
