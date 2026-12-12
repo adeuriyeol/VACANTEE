@@ -1,6 +1,0 @@
-{
-  "name": "vacanTEE — Clinic Appointment Scheduler",
-  "description": "Outpatient clinic appointment scheduler and Discrete Structures 2 optimizer using Fundamental Counting Principle, Permutations P(n, r), recursive wait-time evaluation, and mathematical induction proofs.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
