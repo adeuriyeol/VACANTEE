@@ -1,0 +1,265 @@
+<div class="page-stack">
+    <!-- Header Row -->
+    <div class="page-header-row">
+        <h1 class="page-title">Home</h1>
+        <div class="apple-glass date-pill">
+            <%- include('../shared/icon', { name: 'calendar', cssClass: 'icon-sm text-apple-blue' }) %>
+            <span><%= model.todayLabel %></span>
+        </div>
+    </div>
+
+    <!-- Welcome Banner Card -->
+    <section class="welcome-banner">
+        <div>
+            <p class="eyebrow-label">DASHBOARD</p>
+            <h2 class="welcome-title">Welcome, <%= model.firstName %>!</h2>
+            <p class="welcome-subtitle">Keep track of what&apos;s next and make time for what matters.</p>
+        </div>
+
+        <button type="button" data-open-schedule-modal="0" class="btn-apple-primary">
+            <%- include('../shared/icon', { name: 'plus', cssClass: 'icon-sm' }) %>
+            <span>Book appointment</span>
+        </button>
+    </section>
+
+    <!-- 3 KPI Stat Cards -->
+    <section class="kpi-grid-3">
+        <div class="apple-glass kpi-card">
+            <div class="kpi-icon-box is-blue">
+                <%- include('../shared/icon', { name: 'calendar', cssClass: 'icon-md' }) %>
+            </div>
+            <div>
+                <div class="kpi-num is-blue tabular-nums"><%= model.upcomingCount %></div>
+                <div class="kpi-label">Upcoming appointments</div>
+            </div>
+        </div>
+
+        <div class="apple-glass kpi-card">
+            <div class="kpi-icon-box is-blue">
+                <%- include('../shared/icon', { name: 'check-circle', cssClass: 'icon-md' }) %>
+            </div>
+            <div>
+                <div class="kpi-num is-blue tabular-nums"><%= model.confirmedCount %></div>
+                <div class="kpi-label">Confirmed appointments</div>
+            </div>
+        </div>
+
+        <div class="apple-glass kpi-card">
+            <div class="kpi-icon-box is-amber">
+                <%- include('../shared/icon', { name: 'clock', cssClass: 'icon-md' }) %>
+            </div>
+            <div>
+                <div class="kpi-num is-amber tabular-nums"><%= model.pendingCount %></div>
+                <div class="kpi-label">Awaiting confirmation</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Inline Notifications Panel -->
+    <section class="apple-glass notif-inline-card">
+        <div class="notif-inline-header">
+            <div class="notif-inline-title-group">
+                <div class="kpi-icon-box is-blue" style="width: 2rem; height: 2rem;">
+                    <%- include('../shared/icon', { name: 'bell', cssClass: 'icon-sm' }) %>
+                </div>
+                <div>
+                    <h3 class="card-heading-sm">Clinic Notifications</h3>
+                    <p class="card-subtext-xs">Real-time approval updates from your attending physicians.</p>
+                </div>
+            </div>
+
+            <% if (model.shell.notifications.some((n) => !n.read)) { %>
+                <form action="/Notifications/MarkAllRead" method="post">
+                    <input type="hidden" name="returnUrl" value="<%= returnUrl %>" />
+                    <button type="submit" class="btn-soft-blue-sm">
+                        <%- include('../shared/icon', { name: 'check-check', cssClass: 'icon-xs' }) %>
+                        <span>Mark all read</span>
+                    </button>
+                </form>
+            <% } %>
+        </div>
+
+        <% if (model.shell.notifications.length === 0) { %>
+            <div class="notif-inline-empty">
+                No notifications yet. You will see an alert here as soon as a doctor approves your schedule.
+            </div>
+        <% } else { %>
+            <div class="notif-inline-list">
+                <% for (const item of model.shell.notifications.slice(0, 5)) {
+                    const isDeclined = item.kind === 'ticket_declined'; %>
+                    <div class="notif-inline-item <%= item.read ? 'is-read' : 'is-unread' %>">
+                        <div class="notif-inline-item-left">
+                            <span class="notif-dot <%= isDeclined ? 'is-red' : item.read ? 'is-emerald' : 'is-blue' %>"></span>
+                            <div>
+                                <div class="notif-inline-top">
+                                    <span class="notif-inline-doctor">
+                                        <%= isDeclined ? `Reviewed by Dr. ${item.approvedBy}` : `Approved by Dr. ${item.approvedBy}` %>
+                                    </span>
+                                    <span class="notif-inline-tag">· <%= item.title %></span>
+                                </div>
+                                <p class="notif-inline-msg"><%= item.message %></p>
+                            </div>
+                        </div>
+                        <span class="notif-item-time tabular-nums"><%= item.timestamp %></span>
+                    </div>
+                <% } %>
+            </div>
+        <% } %>
+    </section>
+
+    <!-- Upcoming Appointments + Preview Split -->
+    <section class="home-split-grid">
+        <!-- Left: Upcoming Appointments List -->
+        <div class="home-split-left">
+            <h3 class="section-heading">Upcoming Appointments</h3>
+
+            <div class="apple-glass upcoming-table-card">
+                <div class="upcoming-table-head">
+                    <div class="col-span-6">APPOINTMENT</div>
+                    <div class="col-span-3">TIME</div>
+                    <div class="col-span-3">STATUS</div>
+                </div>
+
+                <% if (model.sortedUpcoming.length === 0) { %>
+                    <div class="empty-table-cell">
+                        No upcoming appointments yet. Click &ldquo;Book appointment&rdquo; to schedule one.
+                    </div>
+                <% } else { %>
+                    <div class="upcoming-rows">
+                        <% for (const apt of model.sortedUpcoming) {
+                            const isDeclined = apt.status === 'Declined';
+                            const isActive = apt.status === 'Pending' || apt.status === 'Confirmed';
+                            const isChecked = isActive && model.checkedInIds.has(apt.id);
+                            const isConfirmed = apt.status === 'Confirmed'; %>
+                            <a href="/Appointments?highlightedId=<%= encodeURIComponent(apt.id) %>"
+                               class="upcoming-row">
+                                <div class="col-span-6 upcoming-apt-cell">
+                                    <div class="date-badge-box">
+                                        <span class="date-badge-month"><%= apt.monthShort %></span>
+                                        <span class="date-badge-day tabular-nums"><%= apt.dayNum %></span>
+                                    </div>
+                                    <div class="upcoming-apt-meta">
+                                        <div class="upcoming-apt-title"><%= apt.title %></div>
+                                        <div class="upcoming-apt-sub">
+                                            <%= apt.personInCharge %> · <%= apt.durationMins %> min<%= apt.slotId ? ` · ${apt.slotId}` : '' %><%= (isDeclined && apt.approvedBy) ? ` · Reviewed by Dr. ${apt.approvedBy}` : '' %>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-span-3">
+                                    <div class="upcoming-time tabular-nums"><%= apt.timeLabel %></div>
+                                    <div class="upcoming-date"><%= apt.dateLabel %></div>
+                                </div>
+
+                                <div class="col-span-3 upcoming-status-cell">
+                                    <span class="status-pill <%= isDeclined ? 'is-red' : isChecked ? 'is-blue' : isConfirmed ? 'is-emerald' : 'is-amber' %>">
+                                        <span class="status-pill-dot"></span>
+                                        <span><%= isDeclined ? 'Declined' : isChecked ? 'Checked In' : apt.status %></span>
+                                    </span>
+                                    <%- include('../shared/icon', { name: 'chevron-right', cssClass: 'icon-sm text-slate-300' }) %>
+                                </div>
+                            </a>
+                        <% } %>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+
+        <!-- Right: PREVIEW Card -->
+        <div class="home-split-right">
+            <p class="preview-eyebrow">PREVIEW</p>
+
+            <div class="apple-blue-glass preview-card">
+                <div class="preview-card-top">
+                    <span class="preview-pill">
+                        <%= (model.nextUp && model.checkedInIds.has(model.nextUp.id)) ? 'CHECKED IN' : 'UP NEXT' %>
+                    </span>
+                    <%- include('../shared/icon', { name: 'calendar', cssClass: 'icon-sm text-white-80' }) %>
+                </div>
+
+                <% if (model.nextUp) {
+                    const isNextCheckedIn = model.checkedInIds.has(model.nextUp.id); %>
+                    <div>
+                        <p class="preview-date-label"><%= model.nextUp.dateLabel.toUpperCase() %></p>
+                        <div class="preview-time tabular-nums"><%= model.nextUp.timeLabel %></div>
+                        <div class="preview-title"><%= model.nextUp.title %></div>
+                        <div class="preview-doctor"><%= model.nextUp.personInCharge %></div>
+                    </div>
+
+                    <div class="preview-meta">
+                        <div class="preview-duration">
+                            <%- include('../shared/icon', { name: 'clock', cssClass: 'icon-xs' }) %>
+                            <span><%= model.nextUp.durationMins %> minutes</span>
+                            <% if (model.nextUp.waitMins !== null && model.nextUp.waitMins !== undefined) { %>
+                                <span>· <%= `${model.nextUp.waitMins}m` %> queue wait</span>
+                            <% } %>
+                        </div>
+                        <p class="preview-hint">
+                            <%= isNextCheckedIn
+                                ? 'You are checked in and placed in the active OPD queue.'
+                                : 'Ready for clinic check-in on arrival.' %>
+                        </p>
+                    </div>
+
+                    <div class="preview-actions">
+                        <a href="/Appointments" class="btn-preview-white">
+                            <span>View appointment</span>
+                            <%- include('../shared/icon', { name: 'arrow-right', cssClass: 'icon-sm' }) %>
+                        </a>
+                        <% if (!isNextCheckedIn) { %>
+                            <form action="/Queue/CheckIn" method="post">
+                                <input type="hidden" name="id" value="<%= model.nextUp.id %>" />
+                                <input type="hidden" name="returnUrl" value="<%= returnUrl %>" />
+                                <button type="submit" class="btn-preview-glass">Check in</button>
+                            </form>
+                        <% } %>
+                    </div>
+                <% } else { %>
+                    <div class="preview-empty">
+                        <p>No upcoming visits scheduled.</p>
+                        <button type="button" data-open-schedule-modal="0" class="btn-preview-empty">
+                            Schedule first visit
+                        </button>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </section>
+
+    <!-- Bottom Dynamic Preparation & Quick Links Section -->
+    <section class="prep-section">
+        <div>
+            <h3 class="section-heading">A little preparation, a smoother visit.</h3>
+            <p class="card-subtext-sm">Tailored instructions based on your scheduled procedures.</p>
+        </div>
+
+        <div class="prep-grid">
+            <div class="apple-glass prep-card-left">
+                <p class="eyebrow-label">BEFORE YOUR VISIT</p>
+                <ul class="prep-list">
+                    <% for (const tip of model.prepTips) { %>
+                        <li><%= tip %></li>
+                    <% } %>
+                </ul>
+            </div>
+
+            <div class="apple-glass prep-card-right">
+                <p class="eyebrow-label">YOUR CARE, IN ONE PLACE</p>
+                <div class="quick-links-col">
+                    <a href="/Schedule" class="quick-link">
+                        <span>View full schedule</span>
+                        <%- include('../shared/icon', { name: 'arrow-right', cssClass: 'icon-xs' }) %>
+                    </a>
+                    <a href="/Appointments" class="quick-link">
+                        <span>Manage appointments</span>
+                        <%- include('../shared/icon', { name: 'arrow-right', cssClass: 'icon-xs' }) %>
+                    </a>
+                    <a href="/Queue" class="quick-link">
+                        <span>Check queue status</span>
+                        <%- include('../shared/icon', { name: 'arrow-right', cssClass: 'icon-xs' }) %>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>

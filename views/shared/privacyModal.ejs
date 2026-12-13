@@ -1,0 +1,36 @@
+<div id="privacy-modal-backdrop"
+     class="modal-backdrop hidden"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="privacy-modal-title"
+     data-privacy-modal>
+    <div class="privacy-modal-sheet" data-modal-sheet>
+        <div class="modal-header-between">
+            <div class="privacy-header-left">
+                <div class="privacy-shield-badge">
+                    <%- include('./icon', { name: 'shield-check', cssClass: 'icon-md' }) %>
+                </div>
+                <div>
+                    <h2 id="privacy-modal-title" class="modal-title-md"><%= policy.title %></h2>
+                    <p class="modal-subtitle-xs"><%= policy.subtitle %></p>
+                </div>
+            </div>
+            <button type="button" data-privacy-close aria-label="Close privacy policy" class="modal-close-circle">
+                <%- include('./icon', { name: 'x', cssClass: 'icon-sm' }) %>
+            </button>
+        </div>
+
+        <div class="privacy-sections">
+            <% for (const sec of policy.sections) { %>
+                <div class="privacy-section-card">
+                    <h3><%= sec.title %></h3>
+                    <p><%= sec.body %></p>
+                </div>
+            <% } %>
+        </div>
+
+        <div class="privacy-footer">
+            <button type="button" data-privacy-close class="btn-primary-pill-sm">Done</button>
+        </div>
+    </div>
+</div>

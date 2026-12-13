@@ -1,0 +1,284 @@
+<%
+const firstConfirmed = model.allAppointments.find(
+  (a) => a.status === 'Confirmed' && !model.tickets.some((t) => t.appointmentId === a.id && t.status === 'Pending')
+);
+const slotsPayload = model.availableSlots.map((s) => ({
+  slotId: s.slot.slotId,
+  deptCode: s.slot.deptCode,
+  dayIndex: s.dayIndex,
+  doctorName: s.doctorName,
+  range: formatTimeRange(s.slot.startMins, s.slot.durationMins)
+}));
+const statuses = [
+  { id: 'all', label: 'All' },
+  { id: 'Confirmed', label: 'Approved' },
+  { id: 'Pending', label: 'Pending' },
+  { id: 'Declined', label: 'Declined' },
+  { id: 'Cancelled', label: 'Cancelled' }
+];
+%>
+<script type="application/json" id="appointments-slots-json"><%- JSON.stringify(slotsPayload).replace(/</g, '\\u003c') %></script>
+
+<div class="page-stack">
+    <!-- Header Row -->
+    <div class="page-header-row">
+        <div>
+            <h1 class="page-title">Appointments</h1>
+            <p class="page-subtitle">Approved schedules are locked—file a ticket for any reschedule or cancellation.</p>
+        </div>
+
+        <div class="header-actions-wrap">
+            <a href="/Appointments/Export" class="btn-glass-secondary">
+                <%- include('../shared/icon', { name: 'download', cssClass: 'icon-sm' }) %>
+                <span>Export</span>
+            </a>
+
+            <button type="button" data-open-schedule-modal="0" class="btn-apple-primary">
+                <%- include('../shared/icon', { name: 'plus', cssClass: 'icon-sm' }) %>
+                <span>Book appointment</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Search & Status Filter -->
+    <form action="/Appointments" method="get" class="appointments-filter-bar">
+        <div class="search-input-box">
+            <span class="search-input-icon"><%- include('../shared/icon', { name: 'search', cssClass: 'icon-xs text-slate-400' }) %></span>
+            <input type="text"
+                   name="searchQuery"
+                   value="<%= model.searchQuery %>"
+                   placeholder="Search procedure, doctor, or slot..."
+                   class="glass-search-field" />
+            <input type="hidden" name="statusFilter" value="<%= model.statusFilter %>" />
+        </div>
+
+        <div class="filter-pill-group">
+            <% for (const st of statuses) { %>
+                <a href="/Appointments?searchQuery=<%= encodeURIComponent(model.searchQuery) %>&statusFilter=<%= encodeURIComponent(st.id) %>"
+                   class="filter-pill-btn <%= model.statusFilter === st.id ? 'is-active' : '' %>">
+                    <%= st.label %>
+                </a>
+            <% } %>
+        </div>
+    </form>
+
+    <!-- Appointments Table -->
+    <div class="apple-glass table-card">
+        <div class="table-scroll">
+            <table class="apple-table">
+                <thead>
+                    <tr>
+                        <th>Appointment</th>
+                        <th>Person in-charge</th>
+                        <th>Date &amp; time</th>
+                        <th>Status</th>
+                        <th class="text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% if (model.filteredAppointments.length === 0) { %>
+                        <tr>
+                            <td colspan="5" class="empty-table-cell">
+                                No matching appointments.
+                                <button type="button" data-open-schedule-modal="0" class="link-blue-sm">Book an appointment</button>
+                            </td>
+                        </tr>
+                    <% } else { %>
+                        <% for (const apt of model.filteredAppointments) {
+                            const isHighlighted = apt.id === model.highlightedId;
+                            const isApproved = apt.status === 'Confirmed';
+                            const isPending = apt.status === 'Pending';
+                            const isDeclined = apt.status === 'Declined';
+                            const isCancelled = apt.status === 'Cancelled';
+                            const pillClass = isApproved ? 'is-emerald' : isDeclined ? 'is-red' : isCancelled ? 'is-slate' : 'is-amber';
+                            const pillText = isApproved ? 'Approved' : isDeclined ? 'Declined' : isCancelled ? 'Cancelled' : 'Pending';
+                            const hasPendingTicket = model.tickets.some((t) => t.appointmentId === apt.id && t.status === 'Pending'); %>
+                            <tr class="<%= isHighlighted ? 'is-highlighted' : '' %>">
+                                <td>
+                                    <div class="table-cell-title"><%= apt.title %></div>
+                                    <div class="table-cell-sub tabular-nums">
+                                        <%= apt.durationMins %> minutes<%= apt.slotId ? ` · ${apt.slotId}` : '' %>
+                                    </div>
+                                </td>
+                                <td class="table-cell-doctor"><%= apt.personInCharge %></td>
+                                <td>
+                                    <div class="table-cell-date"><%= apt.dateLabel %></div>
+                                    <div class="table-cell-time tabular-nums"><%= apt.timeLabel %></div>
+                                </td>
+                                <td>
+                                    <div class="status-stack">
+                                        <span class="status-pill <%= pillClass %>">
+                                            <% if (isApproved) { %>
+                                                <%- include('../shared/icon', { name: 'lock', cssClass: 'icon-3xs' }) %>
+                                            <% } %>
+                                            <span><%= pillText %></span>
+                                        </span>
+                                        <% if (isApproved && apt.approvedBy) { %>
+                                            <span class="approved-by-caption">Approved by Dr. <%= apt.approvedBy %></span>
+                                        <% } %>
+                                        <% if (isDeclined && apt.approvedBy) { %>
+                                            <span class="approved-by-caption">Reviewed by Dr. <%= apt.approvedBy %></span>
+                                        <% } %>
+                                    </div>
+                                </td>
+                                <td class="text-right">
+                                    <% if (isApproved) { %>
+                                        <% if (hasPendingTicket) { %>
+                                            <span class="badge-soft-blue">
+                                                <%- include('../shared/icon', { name: 'file-text', cssClass: 'icon-3xs' }) %>
+                                                <span>Ticket Pending</span>
+                                            </span>
+                                        <% } else { %>
+                                            <button type="button"
+                                                    class="btn-ticket-outline"
+                                                    data-open-ticket-composer
+                                                    data-apt-id="<%= apt.id %>"
+                                                    data-apt-title="<%= apt.title %>"
+                                                    data-apt-date="<%= apt.dateLabel %>"
+                                                    data-apt-time="<%= apt.timeLabel %>"
+                                                    data-apt-dept="<%= apt.deptCode || '' %>"
+                                                    data-apt-day="<%= apt.dayIndex %>"
+                                                    data-apt-slot="<%= apt.slotId || '' %>">
+                                                <%- include('../shared/icon', { name: 'file-text', cssClass: 'icon-xs' }) %>
+                                                <span>File Ticket</span>
+                                            </button>
+                                        <% } %>
+                                    <% } else if (isPending) { %>
+                                        <form action="/Appointments/Withdraw" method="post" style="display: inline;">
+                                            <input type="hidden" name="id" value="<%= apt.id %>" />
+                                            <button type="submit" title="Cancel pending appointment" class="btn-withdraw">
+                                                <%- include('../shared/icon', { name: 'trash', cssClass: 'icon-xs' }) %>
+                                                <span>Withdraw</span>
+                                            </button>
+                                        </form>
+                                    <% } else { %>
+                                        <span class="text-muted-xs"><%= isDeclined ? 'Declined — book another slot' : 'Cancelled' %></span>
+                                    <% } %>
+                                </td>
+                            </tr>
+                        <% } %>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Inline Ticket Composer for Approved Locked Appointments -->
+    <div id="ticket-composer-panel" class="apple-glass ticket-composer-card hidden">
+        <div class="ticket-composer-head">
+            <div>
+                <div class="ticket-composer-eyebrow">
+                    <%- include('../shared/icon', { name: 'lock', cssClass: 'icon-3xs' }) %>
+                    <span>Approved Schedule Change Ticket</span>
+                </div>
+                <h3 id="ticket-composer-heading" class="ticket-composer-title"></h3>
+            </div>
+            <button type="button" id="ticket-composer-close" class="icon-btn-muted">
+                <%- include('../shared/icon', { name: 'x', cssClass: 'icon-sm' }) %>
+            </button>
+        </div>
+
+        <form action="/Appointments/FileTicket" method="post" class="ticket-composer-form">
+            <input type="hidden" name="appointmentId" id="ticket-apt-id" />
+            <input type="hidden" name="requestType" id="ticket-request-type" value="Reschedule" />
+
+            <div class="ticket-composer-grid">
+                <div>
+                    <label class="ticket-field-label">Request Type</label>
+                    <div class="ticket-type-toggle">
+                        <button type="button" class="ticket-type-btn is-active" data-ticket-type="Reschedule">Reschedule</button>
+                        <button type="button" class="ticket-type-btn" data-ticket-type="Cancel">Cancel</button>
+                    </div>
+                </div>
+
+                <div data-reschedule-fields>
+                    <label class="ticket-field-label" for="ticket-day-select">Preferred Day</label>
+                    <select id="ticket-day-select" name="requestedDayIndex" class="ticket-select">
+                        <% for (const d of model.weekDays) { %>
+                            <option value="<%= d.index %>"><%= d.fullDate %></option>
+                        <% } %>
+                    </select>
+                </div>
+
+                <div data-reschedule-fields>
+                    <label class="ticket-field-label" for="ticket-slot-select">Requested Clinic Slot</label>
+                    <select id="ticket-slot-select" name="requestedSlotId" class="ticket-select"></select>
+                </div>
+            </div>
+
+            <div>
+                <label class="ticket-field-label" for="ticket-reason-input">Reason for Schedule Change</label>
+                <div class="ticket-submit-row">
+                    <input id="ticket-reason-input"
+                           name="reason"
+                           type="text"
+                           required
+                           placeholder="Explain why you need to modify this approved visit..."
+                           class="ticket-reason-input" />
+                    <button type="submit" class="btn-submit-ticket">Submit Ticket for Approval</button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- Filed Tickets Status List -->
+    <div class="apple-glass tickets-list-card">
+        <div class="tickets-list-head">
+            <div>
+                <h2 class="card-heading-sm">Schedule Change Tickets (<%= model.tickets.length %>)</h2>
+                <p class="card-subtext-xs">Once an appointment is approved, changes require an admin-approved ticket.</p>
+            </div>
+            <% if (firstConfirmed) { %>
+                <button type="button"
+                        class="btn-soft-blue-sm"
+                        data-open-ticket-composer
+                        data-apt-id="<%= firstConfirmed.id %>"
+                        data-apt-title="<%= firstConfirmed.title %>"
+                        data-apt-date="<%= firstConfirmed.dateLabel %>"
+                        data-apt-time="<%= firstConfirmed.timeLabel %>"
+                        data-apt-dept="<%= firstConfirmed.deptCode || '' %>"
+                        data-apt-day="<%= firstConfirmed.dayIndex %>"
+                        data-apt-slot="<%= firstConfirmed.slotId || '' %>">
+                    + New Change Ticket
+                </button>
+            <% } %>
+        </div>
+
+        <% if (model.tickets.length === 0) { %>
+            <p class="text-muted-xs">No schedule change tickets filed yet.</p>
+        <% } else { %>
+            <div class="tickets-rows">
+                <% for (const tkt of model.tickets) { %>
+                    <div class="ticket-row">
+                        <div class="ticket-row-left">
+                            <div class="ticket-meta-top">
+                                <span class="ticket-id"><%= tkt.id %></span>
+                                <span class="ticket-type-label"><%= tkt.requestType %> · <%= tkt.appointmentTitle %></span>
+                                <span class="ticket-created-at"><%= tkt.createdAt %></span>
+                            </div>
+                            <p class="ticket-requested">
+                                Requested: <strong><%= tkt.requestedSummary %></strong> — &ldquo;<%= tkt.reason %>&rdquo;
+                            </p>
+                            <% if (tkt.adminNote) { %>
+                                <p class="ticket-admin-note">
+                                    Admin response: <%= tkt.adminNote %> <%= tkt.automated ? '(Auto-processed)' : '' %>
+                                </p>
+                            <% } %>
+                        </div>
+
+                        <div class="ticket-row-right">
+                            <span class="status-pill <%= tkt.status === 'Approved' ? 'is-emerald' : tkt.status === 'Declined' ? 'is-red' : 'is-amber' %>">
+                                <%= tkt.status %>
+                            </span>
+                            <% if (tkt.approvedBy) { %>
+                                <span class="approved-by-sub">
+                                    <%= tkt.status === 'Declined' ? `Reviewed by Dr. ${tkt.approvedBy}` : `Approved by Dr. ${tkt.approvedBy}` %>
+                                </span>
+                            <% } %>
+                        </div>
+                    </div>
+                <% } %>
+            </div>
+        <% } %>
+    </div>
+</div>

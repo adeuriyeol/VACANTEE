@@ -1,0 +1,25 @@
+<%
+const banners = [
+  { key: 'Error', css: 'is-error', icon: 'x-circle', role: 'alert' },
+  { key: 'Warning', css: 'is-warning', icon: 'alert-circle', role: 'alert' },
+  { key: 'Success', css: 'is-success', icon: 'check-circle', role: 'status' }
+];
+for (const banner of banners) {
+  const message = flash && flash[banner.key];
+  if (typeof message === 'string' && message.trim()) {
+%>
+<div class="flash-stack<%= floating ? ' is-floating' : '' %>" data-flash>
+    <div class="flash-banner <%= banner.css %>" role="<%= banner.role %>">
+        <div class="flash-banner-inner">
+            <%- include('./icon', { name: banner.icon, cssClass: 'icon-sm shrink-0' }) %>
+            <span><%= message %></span>
+        </div>
+        <button type="button" class="flash-banner-close" aria-label="Dismiss message" onclick="this.closest('[data-flash]').remove()">
+            <%- include('./icon', { name: 'x', cssClass: 'icon-sm' }) %>
+        </button>
+    </div>
+</div>
+<%
+  }
+}
+%>

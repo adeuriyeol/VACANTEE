@@ -1,0 +1,134 @@
+<%
+const gridStartMins = 8 * 60;
+const gridEndMins = 16 * 60;
+const gridSpan = gridEndMins - gridStartMins;
+const rowHours = [9, 11, 13, 15];
+const filters = [
+  { id: 'all', label: 'All Day' },
+  { id: 'morning', label: 'Morning OPD' },
+  { id: 'afternoon', label: 'Afternoon OPD' }
+];
+%>
+<div class="page-stack">
+    <!-- Header Row -->
+    <div class="page-header-row">
+        <div>
+            <h1 class="page-title">Schedule</h1>
+            <p class="page-subtitle">Click any day column or Add Schedule to book an optimized OPD itinerary.</p>
+        </div>
+
+        <div class="header-actions-wrap">
+            <a href="/Schedule?sessionFilter=<%= encodeURIComponent(model.sessionFilter) %>&showOpenOverlay=<%= !model.showOpenOverlay %>"
+               class="btn-toggle-glass <%= model.showOpenOverlay ? 'is-active' : '' %>">
+                <%= model.showOpenOverlay ? 'Hide Open OPD Slots' : `Show Open Slots (${model.availableSlots.length})` %>
+            </a>
+
+            <button type="button" data-open-schedule-modal="0" class="btn-apple-primary">
+                <%- include('../shared/icon', { name: 'plus', cssClass: 'icon-sm' }) %>
+                <span>Add Schedule</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Week Heading & Session Filter -->
+    <div class="week-toolbar">
+        <div class="week-heading"><%= model.weekRangeLabel %></div>
+
+        <div class="filter-pill-group">
+            <% for (const f of filters) { %>
+                <a href="/Schedule?sessionFilter=<%= encodeURIComponent(f.id) %>&showOpenOverlay=<%= model.showOpenOverlay %>"
+                   class="filter-pill-btn <%= model.sessionFilter === f.id ? 'is-active' : '' %>">
+                    <%= f.label %>
+                </a>
+            <% } %>
+        </div>
+    </div>
+
+    <!-- 7-Day Weekly Calendar Apple Glass Card -->
+    <div class="apple-glass calendar-glass-card">
+        <div class="calendar-scroll-inner">
+            <!-- Day Headers -->
+            <div class="calendar-head-grid">
+                <div></div>
+                <% for (const day of model.weekDays) {
+                    const isToday = day.index === 0; %>
+                    <button type="button"
+                            data-open-schedule-modal="<%= day.index %>"
+                            title="Book on <%= day.shortDate %>"
+                            class="calendar-day-btn">
+                        <div class="calendar-day-short"><%= day.short %></div>
+                        <div class="calendar-day-num tabular-nums <%= isToday ? 'is-today' : '' %>"><%= day.day %></div>
+                    </button>
+                <% } %>
+            </div>
+
+            <!-- Calendar Body -->
+            <div class="calendar-body-grid">
+                <div class="calendar-hours-col">
+                    <% for (const hour of rowHours) {
+                        const topPct = ((hour * 60 - gridStartMins) / gridSpan) * 100;
+                        const label = hour === 12 ? '12 PM' : hour > 12 ? `${hour - 12} PM` : `${hour} AM`; %>
+                        <div class="calendar-hour-label tabular-nums" style="top: <%= topPct.toFixed(2) %>%;"><%= label %></div>
+                    <% } %>
+                </div>
+
+                <% for (const day of model.weekDays) {
+                    const dayAppointments = model.visibleAppointments.filter((a) => a.dayIndex === day.index);
+                    const bookedSlotIds = new Set(dayAppointments.filter((a) => Boolean(a.slotId)).map((a) => a.slotId)); %>
+                    <div class="calendar-day-col">
+                        <% for (const hour of rowHours) {
+                            const topPct = ((hour * 60 - gridStartMins) / gridSpan) * 100; %>
+                            <div class="calendar-hour-line" style="top: <%= topPct.toFixed(2) %>%;"></div>
+                        <% } %>
+
+                        <% if (model.showOpenOverlay) {
+                            const openDaySlots = model.availableSlots.filter(
+                                (s) => s.dayIndex === day.index && !bookedSlotIds.has(s.slot.slotId)
+                            );
+                            for (const slot of openDaySlots) {
+                                const topPct = ((slot.slot.startMins - gridStartMins) / gridSpan) * 100;
+                                const heightPct = Math.max(7, (slot.slot.durationMins / gridSpan) * 100);
+                                const deptShort = (departments[slot.slot.deptCode] && departments[slot.slot.deptCode].shortName) || slot.slot.deptCode; %>
+                                <button type="button"
+                                        data-open-schedule-modal="<%= day.index %>"
+                                        style="top: <%= topPct.toFixed(2) %>%; height: <%= heightPct.toFixed(2) %>%;"
+                                        title="Open: <%= slot.slot.slotId %> (<%= slot.slot.timeLabel %>) · <%= slot.doctorName %>"
+                                        class="calendar-open-slot">
+                                    <%= deptShort %>
+                                </button>
+                        <%  }
+                        } %>
+
+                        <% for (const apt of dayAppointments) {
+                            const clampedStart = Math.max(gridStartMins, Math.min(gridEndMins - 30, apt.startMins));
+                            const topPct = ((clampedStart - gridStartMins) / gridSpan) * 100;
+                            const heightPct = Math.max(12, (apt.durationMins / gridSpan) * 100);
+                            const isConfirmed = apt.status === 'Confirmed'; %>
+                            <a href="/Appointments?highlightedId=<%= encodeURIComponent(apt.id) %>"
+                               style="top: <%= topPct.toFixed(2) %>%; height: <%= heightPct.toFixed(2) %>%;"
+                               class="calendar-event-block <%= isConfirmed ? 'is-confirmed' : 'is-pending' %>">
+                                <div class="calendar-event-time tabular-nums"><%= apt.timeLabel %></div>
+                                <div class="calendar-event-title"><%= apt.title %></div>
+                            </a>
+                        <% } %>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </div>
+
+    <!-- Appointment Summary Glass Card -->
+    <div class="apple-glass summary-banner-card">
+        <div>
+            <p class="eyebrow-bold">APPOINTMENT SUMMARY</p>
+            <p class="summary-banner-text">
+                <%= model.confirmedCount %> confirmed <%= model.confirmedCount === 1 ? 'visit' : 'visits' %> scheduled.
+                <%= model.pendingCount > 0
+                    ? `${model.pendingCount} follow-up ${model.pendingCount === 1 ? 'is' : 'are'} awaiting confirmation.`
+                    : 'All scheduled visits are confirmed.' %><%= model.totalWaitMins > 0 ? ` Cumulative scheduled wait time: ${model.totalWaitMins} mins.` : '' %>
+            </p>
+        </div>
+
+        <button type="button" data-open-schedule-modal="0" class="link-blue-sm">+ Optimize another day</button>
+    </div>
+</div>

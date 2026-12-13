@@ -1,0 +1,285 @@
+@model HomeIndexViewModel
+@{
+    var returnUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
+    var hasUnread = Model.Shell.Notifications.Any(n => !n.Read);
+}
+
+<div class="page-stack">
+    <!-- Header Row -->
+    <div class="page-header-row">
+        <h1 class="page-title">Home</h1>
+        <div class="apple-glass date-pill">
+            @await Html.PartialAsync("_Icon", ("calendar", "icon-sm text-apple-blue"))
+            <span>@Model.TodayLabel</span>
+        </div>
+    </div>
+
+    <!-- Welcome Banner Card -->
+    <section class="welcome-banner">
+        <div>
+            <p class="eyebrow-label">DASHBOARD</p>
+            <h2 class="welcome-title">Welcome, @Model.FirstName!</h2>
+            <p class="welcome-subtitle">Keep track of what&apos;s next and make time for what matters.</p>
+        </div>
+
+        <button type="button" data-open-schedule-modal="0" class="btn-apple-primary">
+            @await Html.PartialAsync("_Icon", ("plus", "icon-sm"))
+            <span>Book appointment</span>
+        </button>
+    </section>
+
+    <!-- 3 KPI Stat Cards -->
+    <section class="kpi-grid-3">
+        <div class="apple-glass kpi-card">
+            <div class="kpi-icon-box is-blue">
+                @await Html.PartialAsync("_Icon", ("calendar", "icon-md"))
+            </div>
+            <div>
+                <div class="kpi-num is-blue tabular-nums">@Model.UpcomingCount</div>
+                <div class="kpi-label">Upcoming appointments</div>
+            </div>
+        </div>
+
+        <div class="apple-glass kpi-card">
+            <div class="kpi-icon-box is-blue">
+                @await Html.PartialAsync("_Icon", ("check-circle", "icon-md"))
+            </div>
+            <div>
+                <div class="kpi-num is-blue tabular-nums">@Model.ConfirmedCount</div>
+                <div class="kpi-label">Confirmed appointments</div>
+            </div>
+        </div>
+
+        <div class="apple-glass kpi-card">
+            <div class="kpi-icon-box is-amber">
+                @await Html.PartialAsync("_Icon", ("clock", "icon-md"))
+            </div>
+            <div>
+                <div class="kpi-num is-amber tabular-nums">@Model.PendingCount</div>
+                <div class="kpi-label">Awaiting confirmation</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Inline Notifications Panel -->
+    <section class="apple-glass notif-inline-card">
+        <div class="notif-inline-header">
+            <div class="notif-inline-title-group">
+                <div class="kpi-icon-box is-blue" style="width: 2rem; height: 2rem;">
+                    @await Html.PartialAsync("_Icon", ("bell", "icon-sm"))
+                </div>
+                <div>
+                    <h3 class="card-heading-sm">Clinic Notifications</h3>
+                    <p class="card-subtext-xs">Real-time approval updates from your attending physicians.</p>
+                </div>
+            </div>
+
+            @if (hasUnread)
+            {
+                <form action="/Notifications/MarkAllRead" method="post">
+                    <input type="hidden" name="returnUrl" value="@returnUrl" />
+                    <button type="submit" class="btn-soft-blue-sm">
+                        @await Html.PartialAsync("_Icon", ("check-check", "icon-xs"))
+                        <span>Mark all read</span>
+                    </button>
+                </form>
+            }
+        </div>
+
+        @if (Model.Shell.Notifications.Count == 0)
+        {
+            <div class="notif-inline-empty">
+                No notifications yet. You will see an alert here as soon as a doctor approves your schedule.
+            </div>
+        }
+        else
+        {
+            <div class="notif-inline-list">
+                @foreach (var item in Model.Shell.Notifications.Take(5))
+                {
+                    var isDeclined = item.Kind == NotificationKinds.Declined;
+                    <div class="notif-inline-item @(item.Read ? "is-read" : "is-unread")">
+                        <div class="notif-inline-item-left">
+                            <span class="notif-dot @(isDeclined ? "is-red" : item.Read ? "is-emerald" : "is-blue")"></span>
+                            <div>
+                                <div class="notif-inline-top">
+                                    <span class="notif-inline-doctor">
+                                        @(isDeclined ? $"Reviewed by Dr. {item.ApprovedBy}" : $"Approved by Dr. {item.ApprovedBy}")
+                                    </span>
+                                    <span class="notif-inline-tag">· @item.Title</span>
+                                </div>
+                                <p class="notif-inline-msg">@item.Message</p>
+                            </div>
+                        </div>
+                        <span class="notif-item-time tabular-nums">@item.Timestamp</span>
+                    </div>
+                }
+            </div>
+        }
+    </section>
+
+    <!-- Upcoming Appointments + Preview Split -->
+    <section class="home-split-grid">
+        <!-- Left: Upcoming Appointments List -->
+        <div class="home-split-left">
+            <h3 class="section-heading">Upcoming Appointments</h3>
+
+            <div class="apple-glass upcoming-table-card">
+                <div class="upcoming-table-head">
+                    <div class="col-span-6">APPOINTMENT</div>
+                    <div class="col-span-3">TIME</div>
+                    <div class="col-span-3">STATUS</div>
+                </div>
+
+                @if (Model.SortedUpcoming.Count == 0)
+                {
+                    <div class="empty-table-cell">
+                        No upcoming appointments yet. Click &ldquo;Book appointment&rdquo; to schedule one.
+                    </div>
+                }
+                else
+                {
+                    <div class="upcoming-rows">
+                        @foreach (var apt in Model.SortedUpcoming)
+                        {
+                            var isDeclined = apt.Status == AppointmentStatus.Declined;
+                            var isActive = AppointmentStatus.IsActive(apt);
+                            var isChecked = isActive && Model.CheckedInIds.Contains(apt.Id);
+                            var isConfirmed = apt.Status == AppointmentStatus.Confirmed;
+                            <a href="/Appointments?highlightedId=@Uri.EscapeDataString(apt.Id)" class="upcoming-row">
+                                <div class="col-span-6 upcoming-apt-cell">
+                                    <div class="date-badge-box">
+                                        <span class="date-badge-month">@apt.MonthShort</span>
+                                        <span class="date-badge-day tabular-nums">@apt.DayNum</span>
+                                    </div>
+                                    <div class="upcoming-apt-meta">
+                                        <div class="upcoming-apt-title">@apt.Title</div>
+                                        <div class="upcoming-apt-sub">
+                                            @apt.PersonInCharge · @apt.DurationMins min@(!string.IsNullOrEmpty(apt.SlotId) ? $" · {apt.SlotId}" : "")@(isDeclined && !string.IsNullOrEmpty(apt.ApprovedBy) ? $" · Reviewed by Dr. {apt.ApprovedBy}" : "")
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-span-3">
+                                    <div class="upcoming-time tabular-nums">@apt.TimeLabel</div>
+                                    <div class="upcoming-date">@apt.DateLabel</div>
+                                </div>
+
+                                <div class="col-span-3 upcoming-status-cell">
+                                    <span class="status-pill @(isDeclined ? "is-red" : isChecked ? "is-blue" : isConfirmed ? "is-emerald" : "is-amber")">
+                                        <span class="status-pill-dot"></span>
+                                        <span>@(isDeclined ? "Declined" : isChecked ? "Checked In" : apt.Status)</span>
+                                    </span>
+                                    @await Html.PartialAsync("_Icon", ("chevron-right", "icon-sm text-slate-300"))
+                                </div>
+                            </a>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+
+        <!-- Right: PREVIEW Card -->
+        <div class="home-split-right">
+            <p class="preview-eyebrow">PREVIEW</p>
+
+            <div class="apple-blue-glass preview-card">
+                <div class="preview-card-top">
+                    <span class="preview-pill">
+                        @((Model.NextUp is not null && Model.CheckedInIds.Contains(Model.NextUp.Id)) ? "CHECKED IN" : "UP NEXT")
+                    </span>
+                    @await Html.PartialAsync("_Icon", ("calendar", "icon-sm text-white-80"))
+                </div>
+
+                @if (Model.NextUp is not null)
+                {
+                    var isNextCheckedIn = Model.CheckedInIds.Contains(Model.NextUp.Id);
+                    <div>
+                        <p class="preview-date-label">@Model.NextUp.DateLabel.ToUpperInvariant()</p>
+                        <div class="preview-time tabular-nums">@Model.NextUp.TimeLabel</div>
+                        <div class="preview-title">@Model.NextUp.Title</div>
+                        <div class="preview-doctor">@Model.NextUp.PersonInCharge</div>
+                    </div>
+
+                    <div class="preview-meta">
+                        <div class="preview-duration">
+                            @await Html.PartialAsync("_Icon", ("clock", "icon-xs"))
+                            <span>@Model.NextUp.DurationMins minutes</span>
+                            @if (Model.NextUp.WaitMins.HasValue)
+                            {
+                                <span>· @($"{Model.NextUp.WaitMins.Value}m") queue wait</span>
+                            }
+                        </div>
+                        <p class="preview-hint">
+                            @(isNextCheckedIn
+                                ? "You are checked in and placed in the active OPD queue."
+                                : "Ready for clinic check-in on arrival.")
+                        </p>
+                    </div>
+
+                    <div class="preview-actions">
+                        <a href="/Appointments" class="btn-preview-white">
+                            <span>View appointment</span>
+                            @await Html.PartialAsync("_Icon", ("arrow-right", "icon-sm"))
+                        </a>
+                        @if (!isNextCheckedIn)
+                        {
+                            <form action="/Queue/CheckIn" method="post">
+                                <input type="hidden" name="id" value="@Model.NextUp.Id" />
+                                <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                <button type="submit" class="btn-preview-glass">Check in</button>
+                            </form>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="preview-empty">
+                        <p>No upcoming visits scheduled.</p>
+                        <button type="button" data-open-schedule-modal="0" class="btn-preview-empty">
+                            Schedule first visit
+                        </button>
+                    </div>
+                }
+            </div>
+        </div>
+    </section>
+
+    <!-- Bottom Dynamic Preparation & Quick Links Section -->
+    <section class="prep-section">
+        <div>
+            <h3 class="section-heading">A little preparation, a smoother visit.</h3>
+            <p class="card-subtext-sm">Tailored instructions based on your scheduled procedures.</p>
+        </div>
+
+        <div class="prep-grid">
+            <div class="apple-glass prep-card-left">
+                <p class="eyebrow-label">BEFORE YOUR VISIT</p>
+                <ul class="prep-list">
+                    @foreach (var tip in Model.PrepTips)
+                    {
+                        <li>@tip</li>
+                    }
+                </ul>
+            </div>
+
+            <div class="apple-glass prep-card-right">
+                <p class="eyebrow-label">YOUR CARE, IN ONE PLACE</p>
+                <div class="quick-links-col">
+                    <a href="/Schedule" class="quick-link">
+                        <span>View full schedule</span>
+                        @await Html.PartialAsync("_Icon", ("arrow-right", "icon-xs"))
+                    </a>
+                    <a href="/Appointments" class="quick-link">
+                        <span>Manage appointments</span>
+                        @await Html.PartialAsync("_Icon", ("arrow-right", "icon-xs"))
+                    </a>
+                    <a href="/Queue" class="quick-link">
+                        <span>Check queue status</span>
+                        @await Html.PartialAsync("_Icon", ("arrow-right", "icon-xs"))
+                    </a>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>

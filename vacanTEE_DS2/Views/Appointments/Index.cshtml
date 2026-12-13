@@ -1,0 +1,315 @@
+@model AppointmentsIndexViewModel
+@{
+    var firstConfirmed = Model.AllAppointments.FirstOrDefault(
+        a => a.Status == AppointmentStatus.Confirmed &&
+             !Model.Tickets.Any(t => t.AppointmentId == a.Id && t.Status == "Pending"));
+
+    var slotsPayload = Model.AvailableSlots.Select(s => new
+    {
+        slotId = s.Slot.SlotId,
+        deptCode = s.Slot.DeptCode,
+        dayIndex = s.DayIndex,
+        doctorName = s.DoctorName,
+        range = ClinicMockData.FormatTimeRange(s.Slot.StartMins, s.Slot.DurationMins)
+    }).ToList();
+
+    var slotsJson = JsonSerializer.Serialize(slotsPayload).Replace("<", "\\u003c");
+
+    var statuses = new (string Id, string Label)[]
+    {
+        ("all", "All"),
+        (AppointmentStatus.Confirmed, "Approved"),
+        (AppointmentStatus.Pending, "Pending"),
+        (AppointmentStatus.Declined, "Declined"),
+        (AppointmentStatus.Cancelled, "Cancelled")
+    };
+}
+
+<script type="application/json" id="appointments-slots-json">@Html.Raw(slotsJson)</script>
+
+<div class="page-stack">
+    <!-- Header Row -->
+    <div class="page-header-row">
+        <div>
+            <h1 class="page-title">Appointments</h1>
+            <p class="page-subtitle">Approved schedules are locked—file a ticket for any reschedule or cancellation.</p>
+        </div>
+
+        <div class="header-actions-wrap">
+            <a href="/Appointments/Export" class="btn-glass-secondary">
+                @await Html.PartialAsync("_Icon", ("download", "icon-sm"))
+                <span>Export</span>
+            </a>
+
+            <button type="button" data-open-schedule-modal="0" class="btn-apple-primary">
+                @await Html.PartialAsync("_Icon", ("plus", "icon-sm"))
+                <span>Book appointment</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Search & Status Filter -->
+    <form action="/Appointments" method="get" class="appointments-filter-bar">
+        <div class="search-input-box">
+            <span class="search-input-icon">@await Html.PartialAsync("_Icon", ("search", "icon-xs text-slate-400"))</span>
+            <input type="text"
+                   name="searchQuery"
+                   value="@Model.SearchQuery"
+                   placeholder="Search procedure, doctor, or slot..."
+                   class="glass-search-field" />
+            <input type="hidden" name="statusFilter" value="@Model.StatusFilter" />
+        </div>
+
+        <div class="filter-pill-group">
+            @foreach (var st in statuses)
+            {
+                <a href="/Appointments?searchQuery=@Uri.EscapeDataString(Model.SearchQuery ?? "")&statusFilter=@Uri.EscapeDataString(st.Id)"
+                   class="filter-pill-btn @(Model.StatusFilter == st.Id ? "is-active" : "")">
+                    @st.Label
+                </a>
+            }
+        </div>
+    </form>
+
+    <!-- Appointments Table -->
+    <div class="apple-glass table-card">
+        <div class="table-scroll">
+            <table class="apple-table">
+                <thead>
+                    <tr>
+                        <th>Appointment</th>
+                        <th>Person in-charge</th>
+                        <th>Date &amp; time</th>
+                        <th>Status</th>
+                        <th class="text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.FilteredAppointments.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="5" class="empty-table-cell">
+                                No matching appointments.
+                                <button type="button" data-open-schedule-modal="0" class="link-blue-sm">Book an appointment</button>
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        foreach (var apt in Model.FilteredAppointments)
+                        {
+                            var isHighlighted = apt.Id == Model.HighlightedId;
+                            var isApproved = apt.Status == AppointmentStatus.Confirmed;
+                            var isPending = apt.Status == AppointmentStatus.Pending;
+                            var isDeclined = apt.Status == AppointmentStatus.Declined;
+                            var pillClass = isApproved ? "is-emerald" : isDeclined ? "is-red" : apt.Status == AppointmentStatus.Cancelled ? "is-slate" : "is-amber";
+                            var pillText = isApproved ? "Approved" : isDeclined ? "Declined" : apt.Status == AppointmentStatus.Cancelled ? "Cancelled" : "Pending";
+                            var hasPendingTicket = Model.Tickets.Any(t => t.AppointmentId == apt.Id && t.Status == "Pending");
+                            <tr class="@(isHighlighted ? "is-highlighted" : "")">
+                                <td>
+                                    <div class="table-cell-title">@apt.Title</div>
+                                    <div class="table-cell-sub tabular-nums">
+                                        @apt.DurationMins minutes@(!string.IsNullOrEmpty(apt.SlotId) ? $" · {apt.SlotId}" : "")
+                                    </div>
+                                </td>
+                                <td class="table-cell-doctor">@apt.PersonInCharge</td>
+                                <td>
+                                    <div class="table-cell-date">@apt.DateLabel</div>
+                                    <div class="table-cell-time tabular-nums">@apt.TimeLabel</div>
+                                </td>
+                                <td>
+                                    <div class="status-stack">
+                                        <span class="status-pill @pillClass">
+                                            @if (isApproved)
+                                            {
+                                                @await Html.PartialAsync("_Icon", ("lock", "icon-3xs"))
+                                            }
+                                            <span>@pillText</span>
+                                        </span>
+                                        @if (isApproved && !string.IsNullOrEmpty(apt.ApprovedBy))
+                                        {
+                                            <span class="approved-by-caption">Approved by Dr. @apt.ApprovedBy</span>
+                                        }
+                                        @if (isDeclined && !string.IsNullOrEmpty(apt.ApprovedBy))
+                                        {
+                                            <span class="approved-by-caption">Reviewed by Dr. @apt.ApprovedBy</span>
+                                        }
+                                    </div>
+                                </td>
+                                <td class="text-right">
+                                    @if (isApproved)
+                                    {
+                                        if (hasPendingTicket)
+                                        {
+                                            <span class="badge-soft-blue">
+                                                @await Html.PartialAsync("_Icon", ("file-text", "icon-3xs"))
+                                                <span>Ticket Pending</span>
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <button type="button"
+                                                    class="btn-ticket-outline"
+                                                    data-open-ticket-composer
+                                                    data-apt-id="@apt.Id"
+                                                    data-apt-title="@apt.Title"
+                                                    data-apt-date="@apt.DateLabel"
+                                                    data-apt-time="@apt.TimeLabel"
+                                                    data-apt-dept="@(apt.DeptCode ?? "")"
+                                                    data-apt-day="@apt.DayIndex"
+                                                    data-apt-slot="@(apt.SlotId ?? "")">
+                                                @await Html.PartialAsync("_Icon", ("file-text", "icon-xs"))
+                                                <span>File Ticket</span>
+                                            </button>
+                                        }
+                                    }
+                                    else if (isPending)
+                                    {
+                                        <form action="/Appointments/Withdraw" method="post" style="display: inline;">
+                                            <input type="hidden" name="id" value="@apt.Id" />
+                                            <button type="submit" title="Cancel pending appointment" class="btn-withdraw">
+                                                @await Html.PartialAsync("_Icon", ("trash", "icon-xs"))
+                                                <span>Withdraw</span>
+                                            </button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted-xs">@(isDeclined ? "Declined — book another slot" : "Cancelled")</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Inline Ticket Composer for Approved Locked Appointments -->
+    <div id="ticket-composer-panel" class="apple-glass ticket-composer-card hidden">
+        <div class="ticket-composer-head">
+            <div>
+                <div class="ticket-composer-eyebrow">
+                    @await Html.PartialAsync("_Icon", ("lock", "icon-3xs"))
+                    <span>Approved Schedule Change Ticket</span>
+                </div>
+                <h3 id="ticket-composer-heading" class="ticket-composer-title"></h3>
+            </div>
+            <button type="button" id="ticket-composer-close" class="icon-btn-muted">
+                @await Html.PartialAsync("_Icon", ("x", "icon-sm"))
+            </button>
+        </div>
+
+        <form action="/Appointments/FileTicket" method="post" class="ticket-composer-form">
+            <input type="hidden" name="appointmentId" id="ticket-apt-id" />
+            <input type="hidden" name="requestType" id="ticket-request-type" value="Reschedule" />
+
+            <div class="ticket-composer-grid">
+                <div>
+                    <label class="ticket-field-label">Request Type</label>
+                    <div class="ticket-type-toggle">
+                        <button type="button" class="ticket-type-btn is-active" data-ticket-type="Reschedule">Reschedule</button>
+                        <button type="button" class="ticket-type-btn" data-ticket-type="Cancel">Cancel</button>
+                    </div>
+                </div>
+
+                <div data-reschedule-fields>
+                    <label class="ticket-field-label" for="ticket-day-select">Preferred Day</label>
+                    <select id="ticket-day-select" name="requestedDayIndex" class="ticket-select">
+                        @foreach (var d in Model.WeekDays)
+                        {
+                            <option value="@d.Index">@d.FullDate</option>
+                        }
+                    </select>
+                </div>
+
+                <div data-reschedule-fields>
+                    <label class="ticket-field-label" for="ticket-slot-select">Requested Clinic Slot</label>
+                    <select id="ticket-slot-select" name="requestedSlotId" class="ticket-select"></select>
+                </div>
+            </div>
+
+            <div>
+                <label class="ticket-field-label" for="ticket-reason-input">Reason for Schedule Change</label>
+                <div class="ticket-submit-row">
+                    <input id="ticket-reason-input"
+                           name="reason"
+                           type="text"
+                           required
+                           placeholder="Explain why you need to modify this approved visit..."
+                           class="ticket-reason-input" />
+                    <button type="submit" class="btn-submit-ticket">Submit Ticket for Approval</button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- Filed Tickets Status List -->
+    <div class="apple-glass tickets-list-card">
+        <div class="tickets-list-head">
+            <div>
+                <h2 class="card-heading-sm">Schedule Change Tickets (@Model.Tickets.Count)</h2>
+                <p class="card-subtext-xs">Once an appointment is approved, changes require an admin-approved ticket.</p>
+            </div>
+            @if (firstConfirmed is not null)
+            {
+                <button type="button"
+                        class="btn-soft-blue-sm"
+                        data-open-ticket-composer
+                        data-apt-id="@firstConfirmed.Id"
+                        data-apt-title="@firstConfirmed.Title"
+                        data-apt-date="@firstConfirmed.DateLabel"
+                        data-apt-time="@firstConfirmed.TimeLabel"
+                        data-apt-dept="@(firstConfirmed.DeptCode ?? "")"
+                        data-apt-day="@firstConfirmed.DayIndex"
+                        data-apt-slot="@(firstConfirmed.SlotId ?? "")">
+                    + New Change Ticket
+                </button>
+            }
+        </div>
+
+        @if (Model.Tickets.Count == 0)
+        {
+            <p class="text-muted-xs">No schedule change tickets filed yet.</p>
+        }
+        else
+        {
+            <div class="tickets-rows">
+                @foreach (var tkt in Model.Tickets)
+                {
+                    <div class="ticket-row">
+                        <div class="ticket-row-left">
+                            <div class="ticket-meta-top">
+                                <span class="ticket-id">@tkt.Id</span>
+                                <span class="ticket-type-label">@tkt.RequestType · @tkt.AppointmentTitle</span>
+                                <span class="ticket-created-at">@tkt.CreatedAt</span>
+                            </div>
+                            <p class="ticket-requested">
+                                Requested: <strong>@tkt.RequestedSummary</strong> — &ldquo;@tkt.Reason&rdquo;
+                            </p>
+                            @if (!string.IsNullOrEmpty(tkt.AdminNote))
+                            {
+                                <p class="ticket-admin-note">
+                                    Admin response: @tkt.AdminNote @(tkt.Automated ? "(Auto-processed)" : "")
+                                </p>
+                            }
+                        </div>
+
+                        <div class="ticket-row-right">
+                            <span class="status-pill @(tkt.Status == "Approved" ? "is-emerald" : tkt.Status == "Declined" ? "is-red" : "is-amber")">
+                                @tkt.Status
+                            </span>
+                            @if (!string.IsNullOrEmpty(tkt.ApprovedBy))
+                            {
+                                <span class="approved-by-sub">
+                                    @(tkt.Status == "Declined" ? $"Reviewed by Dr. {tkt.ApprovedBy}" : $"Approved by Dr. {tkt.ApprovedBy}")
+                                </span>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>

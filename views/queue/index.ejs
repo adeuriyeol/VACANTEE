@@ -1,0 +1,161 @@
+<div class="page-stack-lg">
+    <!-- Header Row -->
+    <div class="page-header-row">
+        <div>
+            <h1 class="page-title">Queue</h1>
+            <p class="page-subtitle">A calmer arrival, from check-in to your consultation.</p>
+        </div>
+
+        <div class="header-actions-wrap">
+            <% if (model.queueState.autoAdvanceEnabled) { %>
+                <span class="live-auto-pill">Auto-Queue Live (<%= model.queueState.intervalSeconds %>s)</span>
+            <% } %>
+            <% if (model.nextConfirmed && !model.isCheckedIn) { %>
+                <form action="/Queue/CheckIn" method="post">
+                    <input type="hidden" name="id" value="<%= model.nextConfirmed.id %>" />
+                    <input type="hidden" name="returnUrl" value="<%= returnUrl %>" />
+                    <button type="submit" class="btn-apple-primary-sm">Check In Now</button>
+                </form>
+            <% } %>
+            <button type="button"
+                    id="toggle-ds2-tests-btn"
+                    aria-expanded="false"
+                    aria-label="Toggle Discrete Structures 2 Engine Verification"
+                    title="Inspect Discrete Structures 2 verification tests"
+                    class="info-circle-btn apple-glass">
+                <%- include('../shared/icon', { name: 'info', cssClass: 'icon-sm' }) %>
+            </button>
+        </div>
+    </div>
+
+    <!-- Main 2-Card Hero Grid -->
+    <div class="queue-hero-grid" data-live-queue-root data-auto-enabled="<%= model.queueState.autoAdvanceEnabled ? 'true' : 'false' %>">
+        <div class="apple-glass queue-counter-card">
+            <span class="queue-card-eyebrow">On-Queue</span>
+            <div id="queue-now-serving" class="queue-big-num is-blue tabular-nums"><%= model.queueState.nowServing %></div>
+            <span id="queue-wait-subtext" class="queue-card-subtext tabular-nums">
+                <%= model.queueState.totalIssued === 0
+                    ? 'Queue idle — no active tickets'
+                    : model.patientsAhead === 0
+                        ? 'Now serving active ticket'
+                        : `${model.patientsAhead} ahead · ~${model.estimatedWaitMins} mins est. wait` %>
+            </span>
+        </div>
+
+        <div class="apple-blue-glass queue-status-card">
+            <div class="queue-status-top">
+                <span class="queue-status-eyebrow">Your status</span>
+                <span class="preview-pill"><%= model.isCheckedIn ? 'Checked In' : 'Awaiting Arrival' %></span>
+            </div>
+
+            <div class="queue-status-mid">
+                <div id="queue-total-issued" class="queue-big-num is-white tabular-nums"><%= model.queueState.totalIssued %></div>
+                <div class="queue-mid-divider"></div>
+                <div>
+                    <div class="queue-next-label">Next visit</div>
+                    <% if (model.nextConfirmed) {
+                        const weekdayNames = {
+                            Sun: 'Sunday',
+                            Mon: 'Monday',
+                            Tue: 'Tuesday',
+                            Wed: 'Wednesday',
+                            Thu: 'Thursday',
+                            Fri: 'Friday',
+                            Sat: 'Saturday'
+                        };
+                        const formattedDate = model.nextConfirmed.dateLabel.replace(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat),/, (m, abbr) => `${weekdayNames[abbr] || abbr},`); %>
+                        <div class="queue-next-time"><%= formattedDate %> · <%= model.nextConfirmed.timeLabel %></div>
+                    <% } else { %>
+                        <button type="button" data-open-schedule-modal="0" class="queue-book-link">Book a clinic slot →</button>
+                    <% } %>
+                </div>
+            </div>
+
+            <div class="queue-status-foot">
+                <%= model.nextConfirmed
+                    ? `${model.nextConfirmed.title} with ${model.nextConfirmed.personInCharge}`
+                    : 'No active check-in scheduled' %>
+            </div>
+        </div>
+    </div>
+
+    <!-- Expandable DS2 Verification & Validation Suite (Hidden by Default) -->
+    <div id="ds2-verification-panel" class="apple-glass ds2-tests-card hidden">
+        <div class="ds2-tests-header">
+            <div>
+                <h2 class="card-heading-sm">Algorithm Validation &amp; Test Suite</h2>
+                <p class="card-subtext-xs">
+                    Verifies Mathematical Induction, Fundamental Counting Principle, Permutations/Combinations, Queue Recurrence, and Structural Induction across 5 validation scenarios and edge guards.
+                </p>
+            </div>
+            <div class="ds2-tests-controls">
+                <div class="filter-pill-group">
+                    <button type="button" data-test-tab="cards" class="filter-pill-btn is-active">Validation Table</button>
+                    <button type="button" data-test-tab="console" class="filter-pill-btn">/Home/Test Output</button>
+                </div>
+                <div class="filter-pill-group">
+                    <button type="button" data-validation-filter="core" class="filter-pill-btn is-active">5 Core Scenarios</button>
+                    <button type="button" data-validation-filter="all" class="filter-pill-btn">All <%= model.testResults.length %> Cases</button>
+                </div>
+                <button type="button" id="rerun-ds2-tests-btn" class="btn-glass-xs">
+                    <%- include('../shared/icon', { name: 'refresh', cssClass: 'icon-xs' }) %>
+                    <span>Re-run Tests</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="ds2-tests-cards-view" class="validation-table-wrap">
+            <table class="validation-table">
+                <thead>
+                    <tr>
+                        <th>Scenario Tested</th>
+                        <th>Clinics &amp; Arrival</th>
+                        <th>Expected Behavior</th>
+                        <th>Actual Result</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% for (const tc of model.testResults) {
+                        const cat = String(tc.category || 'Validation');
+                        const catCls = cat.toLowerCase().includes('invalid')
+                            ? 'is-invalid'
+                            : cat.toLowerCase().includes('minimum')
+                                ? 'is-min'
+                                : cat.toLowerCase().includes('max')
+                                    ? 'is-max'
+                                    : ''; %>
+                        <tr data-is-core="<%= tc.isCoreValidation ? 'true' : 'false' %>">
+                            <td>
+                                <div class="validation-cat-tag <%= catCls %>"><%= cat %></div>
+                                <div class="ds2-test-id"><%= tc.name %></div>
+                                <div class="text-muted-xs"><%= tc.plainScenario || tc.description %></div>
+                            </td>
+                            <td class="validation-plain-cell"><%= tc.plainInput || tc.inputSummary %></td>
+                            <td class="validation-plain-cell"><%= tc.plainExpected || tc.expectedOutput %></td>
+                            <td class="validation-plain-cell">
+                                <div><%= tc.plainActual || tc.actualOutput %></div>
+                                <div class="validation-tech-note"><%= tc.id %> &middot; <%= tc.actualOutput %></div>
+                            </td>
+                            <td>
+                                <span class="status-pill <%= tc.passed ? 'is-emerald' : 'is-red' %>">
+                                    <%= tc.passed ? 'Pass' : 'Fail' %>
+                                </span>
+                            </td>
+                        </tr>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+
+        <pre id="ds2-tests-console-view" class="ds2-console-output hidden">Loading /Home/Test output...</pre>
+
+        <div class="ds2-tests-footer">
+            <span>Want to inspect step-by-step algorithm proofs &amp; computations?</span>
+            <button type="button" data-open-schedule-modal="0" class="link-blue-sm" style="display: inline-flex; align-items: center; gap: 0.25rem;">
+                <%- include('../shared/icon', { name: 'play', cssClass: 'icon-3xs' }) %>
+                <span>Open Schedule Optimizer</span>
+            </button>
+        </div>
+    </div>
+</div>

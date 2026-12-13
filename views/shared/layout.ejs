@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="vacanTEE — UP-PGH Outpatient Appointment & Queue Scheduling Portal" />
+    <title><%= title %></title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
+    <link rel="stylesheet" href="/css/site.css" />
+    <link rel="stylesheet" href="/css/status.css" />
+</head>
+<body class="vacantee-body">
+<% if (shell) { %>
+    <div class="workspace-shell">
+        <div class="ambient-orb ambient-orb-top" aria-hidden="true"></div>
+        <div class="ambient-orb ambient-orb-bottom" aria-hidden="true"></div>
+
+        <!-- Mobile Frosted Header Bar -->
+        <header class="mobile-header">
+            <a href="<%= shell.isAdmin ? '/Admin' : '/Home' %>" class="brand-wordmark">vacanTEE</a>
+            <div class="mobile-header-actions">
+                <%- include('./notificationPanel', { shell, returnUrl }) %>
+                <button type="button" class="icon-btn" data-mobile-menu-toggle aria-label="Toggle navigation">
+                    <span class="menu-icon-open"><%- include('./icon', { name: 'menu', cssClass: 'icon-md' }) %></span>
+                    <span class="menu-icon-close hidden"><%- include('./icon', { name: 'x', cssClass: 'icon-md' }) %></span>
+                </button>
+            </div>
+        </header>
+
+        <div class="mobile-backdrop hidden" data-mobile-backdrop></div>
+
+        <!-- Left Frosted Sidebar -->
+        <aside class="workspace-sidebar" data-sidebar>
+            <div>
+                <div class="sidebar-brand-row">
+                    <a href="<%= shell.isAdmin ? '/Admin' : '/Home' %>" class="brand-wordmark-lg">
+                        vacanTEE
+                    </a>
+                    <% if (shell.isAdmin) { %>
+                        <span class="admin-role-pill">ADMIN</span>
+                    <% } %>
+                </div>
+
+                <div>
+                    <p class="sidebar-section-label">
+                        <%= shell.isAdmin ? 'CLINIC ADMIN' : 'WORKSPACE' %>
+                    </p>
+                    <nav aria-label="Workspace" class="sidebar-nav">
+                        <% if (shell.isAdmin) {
+                            const adminLinks = [
+                                { id: 'admin-overview', label: 'Overview', icon: 'layout-dashboard', section: 'overview', badge: shell.pendingAppointmentCount },
+                                { id: 'admin-tickets', label: 'Tickets', icon: 'ticket', section: 'tickets', badge: shell.pendingTicketCount },
+                                { id: 'admin-queue', label: 'Queue Control', icon: 'users', section: 'queue', badge: 0 },
+                                { id: 'admin-slots', label: 'OPD Slots', icon: 'sliders', section: 'slots', badge: 0 }
+                            ];
+                            for (const item of adminLinks) {
+                                const isActive = shell.activeNav === item.id; %>
+                                <a href="/Admin?section=<%= item.section %>"
+                                   class="sidebar-link <%= isActive ? 'is-active' : '' %>">
+                                    <span class="sidebar-link-inner">
+                                        <%- include('./icon', { name: item.icon, cssClass: 'icon-sm sidebar-link-icon' }) %>
+                                        <span><%= item.label %></span>
+                                    </span>
+                                    <% if (item.badge > 0) { %>
+                                        <span class="sidebar-badge tabular-nums"><%= item.badge %></span>
+                                    <% } %>
+                                </a>
+                        <%  }
+                        } else {
+                            const patientLinks = [
+                                { id: 'home', label: 'Home', icon: 'home', href: '/Home' },
+                                { id: 'schedule', label: 'Schedule', icon: 'calendar', href: '/Schedule' },
+                                { id: 'appointments', label: 'Appointments', icon: 'clipboard', href: '/Appointments' },
+                                { id: 'queue', label: 'Queue', icon: 'list-filter', href: '/Queue' }
+                            ];
+                            for (const item of patientLinks) {
+                                const isActive = shell.activeNav === item.id; %>
+                                <a href="<%= item.href %>"
+                                   class="sidebar-link <%= isActive ? 'is-active' : '' %>">
+                                    <span class="sidebar-link-inner">
+                                        <%- include('./icon', { name: item.icon, cssClass: 'icon-sm sidebar-link-icon' }) %>
+                                        <span><%= item.label %></span>
+                                    </span>
+                                </a>
+                        <%  }
+                        } %>
+                    </nav>
+                </div>
+            </div>
+
+            <div class="sidebar-footer">
+                <div class="sidebar-user">
+                    <div class="avatar-circle"><%= shell.userInitials %></div>
+                    <div class="sidebar-user-meta">
+                        <div class="sidebar-user-name">
+                            <%= shell.isAdmin ? `Dr. ${shell.activeDoctorName}` : shell.currentUser.name %>
+                        </div>
+                        <div class="sidebar-user-role">
+                            <%= shell.isAdmin ? 'Admin · Approver' : shell.currentUser.role %>
+                        </div>
+                    </div>
+                </div>
+
+                <form action="/Account/Logout" method="post">
+                    <button type="submit" title="Log out / Switch role" aria-label="Log out" class="logout-btn">
+                        <%- include('./icon', { name: 'log-out', cssClass: 'icon-xs' }) %>
+                    </button>
+                </form>
+            </div>
+        </aside>
+
+        <!-- Main Viewport -->
+        <main class="workspace-main">
+            <div class="workspace-container">
+                <div class="desktop-utility-bar">
+                    <%- include('./notificationPanel', { shell, returnUrl }) %>
+                </div>
+
+                <%- include('./flashMessages', { floating: false, flash }) %>
+
+                <div class="page-fade-in">
+                    <%- body %>
+                </div>
+            </div>
+        </main>
+
+        <%- include('./scheduleModal', { scheduleModal: shell.scheduleModal, returnUrl }) %>
+    </div>
+<% } else { %>
+    <%- include('./flashMessages', { floating: true, flash }) %>
+    <%- body %>
+<% } %>
+
+<script src="/js/site.js"></script>
+</body>
+</html>

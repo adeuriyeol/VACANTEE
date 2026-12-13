@@ -1,0 +1,151 @@
+@using System.Globalization
+@model ScheduleIndexViewModel
+@{
+    const int gridStartMins = 8 * 60;
+    const int gridEndMins = 16 * 60;
+    const double gridSpan = gridEndMins - gridStartMins;
+    int[] rowHours = { 9, 11, 13, 15 };
+    var filters = new (string Id, string Label)[]
+    {
+        ("all", "All Day"),
+        ("morning", "Morning OPD"),
+        ("afternoon", "Afternoon OPD")
+    };
+    var inv = CultureInfo.InvariantCulture;
+}
+
+<div class="page-stack">
+    <!-- Header Row -->
+    <div class="page-header-row">
+        <div>
+            <h1 class="page-title">Schedule</h1>
+            <p class="page-subtitle">Click any day column or Add Schedule to book an optimized OPD itinerary.</p>
+        </div>
+
+        <div class="header-actions-wrap">
+            <a href="/Schedule?sessionFilter=@Uri.EscapeDataString(Model.SessionFilter)&showOpenOverlay=@(!Model.ShowOpenOverlay ? "true" : "false")"
+               class="btn-toggle-glass @(Model.ShowOpenOverlay ? "is-active" : "")">
+                @(Model.ShowOpenOverlay ? "Hide Open OPD Slots" : $"Show Open Slots ({Model.AvailableSlots.Count})")
+            </a>
+
+            <button type="button" data-open-schedule-modal="0" class="btn-apple-primary">
+                @await Html.PartialAsync("_Icon", ("plus", "icon-sm"))
+                <span>Add Schedule</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Week Heading & Session Filter -->
+    <div class="week-toolbar">
+        <div class="week-heading">@Model.WeekRangeLabel</div>
+
+        <div class="filter-pill-group">
+            @foreach (var f in filters)
+            {
+                <a href="/Schedule?sessionFilter=@Uri.EscapeDataString(f.Id)&showOpenOverlay=@(Model.ShowOpenOverlay ? "true" : "false")"
+                   class="filter-pill-btn @(Model.SessionFilter == f.Id ? "is-active" : "")">
+                    @f.Label
+                </a>
+            }
+        </div>
+    </div>
+
+    <!-- 7-Day Weekly Calendar Apple Glass Card -->
+    <div class="apple-glass calendar-glass-card">
+        <div class="calendar-scroll-inner">
+            <!-- Day Headers -->
+            <div class="calendar-head-grid">
+                <div></div>
+                @foreach (var day in Model.WeekDays)
+                {
+                    var isToday = day.Index == 0;
+                    <button type="button"
+                            data-open-schedule-modal="@day.Index"
+                            title="Book on @day.ShortDate"
+                            class="calendar-day-btn">
+                        <div class="calendar-day-short">@day.Short</div>
+                        <div class="calendar-day-num tabular-nums @(isToday ? "is-today" : "")">@day.Day</div>
+                    </button>
+                }
+            </div>
+
+            <!-- Calendar Body -->
+            <div class="calendar-body-grid">
+                <div class="calendar-hours-col">
+                    @foreach (var hour in rowHours)
+                    {
+                        var topPct = ((hour * 60 - gridStartMins) / gridSpan) * 100.0;
+                        var label = hour == 12 ? "12 PM" : hour > 12 ? $"{hour - 12} PM" : $"{hour} AM";
+                        <div class="calendar-hour-label tabular-nums" style="top: @(topPct.ToString("F2", inv))%;">@label</div>
+                    }
+                </div>
+
+                @foreach (var day in Model.WeekDays)
+                {
+                    var dayAppointments = Model.VisibleAppointments.Where(a => a.DayIndex == day.Index).ToList();
+                    var bookedSlotIds = dayAppointments
+                        .Where(a => !string.IsNullOrEmpty(a.SlotId))
+                        .Select(a => a.SlotId!)
+                        .ToHashSet(StringComparer.Ordinal);
+                    <div class="calendar-day-col">
+                        @foreach (var hour in rowHours)
+                        {
+                            var topPct = ((hour * 60 - gridStartMins) / gridSpan) * 100.0;
+                            <div class="calendar-hour-line" style="top: @(topPct.ToString("F2", inv))%;"></div>
+                        }
+
+                        @if (Model.ShowOpenOverlay)
+                        {
+                            var openDaySlots = Model.AvailableSlots
+                                .Where(s => s.DayIndex == day.Index && !bookedSlotIds.Contains(s.Slot.SlotId));
+                            foreach (var slot in openDaySlots)
+                            {
+                                var topPct = ((slot.Slot.StartMins - gridStartMins) / gridSpan) * 100.0;
+                                var heightPct = Math.Max(7.0, (slot.Slot.DurationMins / gridSpan) * 100.0);
+                                var deptShort = Model.Departments.TryGetValue(slot.Slot.DeptCode, out var deptInfo)
+                                    ? deptInfo.ShortName
+                                    : slot.Slot.DeptCode;
+                                <button type="button"
+                                        data-open-schedule-modal="@day.Index"
+                                        style="top: @(topPct.ToString("F2", inv))%; height: @(heightPct.ToString("F2", inv))%;"
+                                        title="Open: @slot.Slot.SlotId (@slot.Slot.TimeLabel) · @slot.DoctorName"
+                                        class="calendar-open-slot">
+                                    @deptShort
+                                </button>
+                            }
+                        }
+
+                        @foreach (var apt in dayAppointments)
+                        {
+                            var clampedStart = Math.Clamp(apt.StartMins, gridStartMins, gridEndMins - 30);
+                            var topPct = ((clampedStart - gridStartMins) / gridSpan) * 100.0;
+                            var heightPct = Math.Max(12.0, (apt.DurationMins / gridSpan) * 100.0);
+                            var isConfirmed = apt.Status == AppointmentStatus.Confirmed;
+                            <a href="/Appointments?highlightedId=@Uri.EscapeDataString(apt.Id)"
+                               style="top: @(topPct.ToString("F2", inv))%; height: @(heightPct.ToString("F2", inv))%;"
+                               class="calendar-event-block @(isConfirmed ? "is-confirmed" : "is-pending")">
+                                <div class="calendar-event-time tabular-nums">@apt.TimeLabel</div>
+                                <div class="calendar-event-title">@apt.Title</div>
+                            </a>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- Appointment Summary Glass Card -->
+    <div class="apple-glass summary-banner-card">
+        <div>
+            <p class="eyebrow-bold">APPOINTMENT SUMMARY</p>
+            <p class="summary-banner-text">
+                @Model.ConfirmedCount confirmed @(Model.ConfirmedCount == 1 ? "visit" : "visits") scheduled.
+                @(Model.PendingCount > 0
+                    ? $"{Model.PendingCount} follow-up {(Model.PendingCount == 1 ? "is" : "are")} awaiting confirmation."
+                    : "All scheduled visits are confirmed.")@(Model.TotalWaitMins > 0 ? $" Cumulative scheduled wait time: {Model.TotalWaitMins} mins." : "")
+            </p>
+        </div>
+
+        <button type="button" data-open-schedule-modal="0" class="link-blue-sm">+ Optimize another day</button>
+    </div>
+</div>

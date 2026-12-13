@@ -1,0 +1,230 @@
+@model ScheduleModalViewModel
+@{
+    var returnUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
+    var payload = new
+    {
+        initialDayIndex = Model.InitialDayIndex,
+        isAdminMode = Model.IsAdminMode,
+        patientName = Model.PatientName,
+        weekDays = Model.WeekDays,
+        doctors = Model.Doctors,
+        departments = Model.Departments,
+        activeAppointments = Model.ActiveAppointments,
+        availableSlots = Model.AvailableSlots.Select(r => new
+        {
+            slotId = r.Slot.SlotId,
+            deptCode = r.Slot.DeptCode,
+            deptName = r.Slot.DeptName,
+            doctorName = r.DoctorName,
+            dayIndex = r.DayIndex,
+            startMins = r.Slot.StartMins,
+            durationMins = r.Slot.DurationMins,
+            timeLabel = r.Slot.TimeLabel,
+            compactTimeRange = r.CompactTimeRange,
+            session = r.Session,
+            isOpen = r.IsOpen,
+            isDisabled = r.IsDisabled,
+            isBookable = r.IsBookable,
+        }).ToList(),
+    };
+    var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    }).Replace("<", "\\u003c");
+}
+<script type="application/json" id="schedule-modal-data">@Html.Raw(json)</script>
+
+<form id="modal-single-slot-form" action="/Schedule/BookSingleSlot" method="post" class="hidden">
+    <input type="hidden" name="slotId" id="modal-single-slot-id" />
+    <input type="hidden" name="dayIndex" id="modal-single-day-index" />
+    <input type="hidden" name="arrivalMins" id="modal-single-arrival-mins" value="480" />
+    <input type="hidden" name="returnUrl" value="@returnUrl" />
+</form>
+
+<form id="modal-itinerary-form" action="/Schedule/BookItinerary" method="post" class="hidden">
+    <input type="hidden" name="dayIndex" id="modal-itinerary-day-index" />
+    <input type="hidden" name="arrivalMins" id="modal-itinerary-arrival-mins" value="480" />
+    <input type="hidden" name="returnUrl" value="@returnUrl" />
+    <div id="modal-itinerary-inputs"></div>
+</form>
+
+<div id="schedule-modal-backdrop"
+     class="modal-backdrop hidden"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="schedule-modal-title"
+     data-schedule-modal>
+    <div class="schedule-modal-sheet" data-schedule-sheet>
+        <div class="schedule-modal-body">
+            <!-- Header + Top-Right Tabs (Default: Slots & By Doctor; Algorithm Info appears when expanded) -->
+            <div class="schedule-modal-header">
+                <div class="schedule-modal-title-group">
+                    <h2 id="schedule-modal-title" class="modal-title-lg">Schedule your appointment</h2>
+                    <p class="modal-subtitle-sm">
+                        Pick a clinic department or attending doctor, then select a date &amp; slot.
+                    </p>
+                </div>
+
+                <div class="schedule-modal-header-right">
+                    <div class="segmented-control" id="modal-view-tabs" role="tablist" aria-label="Schedule modal views">
+                        <button type="button" class="segment-btn is-active" data-modal-view="slots">Slots</button>
+                        <button type="button" class="segment-btn" data-modal-view="doctors">By Doctor</button>
+                    </div>
+                    <button type="button" class="modal-close-circle" data-close-schedule-modal aria-label="Close modal">
+                        @await Html.PartialAsync("_Icon", ("x", "icon-sm"))
+                    </button>
+                </div>
+            </div>
+
+            <!-- Compact Search + Departments Popover + 1-Line Filters -->
+            <div class="modal-filter-stack">
+                <div class="modal-search-combo" id="modal-search-combo">
+                    <div class="modal-search-bar">
+                        @await Html.PartialAsync("_Icon", ("search", "icon-sm text-slate-400 shrink-0"))
+                        <input type="text"
+                               id="modal-search-input"
+                               placeholder="Click the service department you need or search by doctor..."
+                               class="modal-search-input" />
+                        <button type="button" id="modal-search-clear" class="modal-clear-btn hidden">Clear</button>
+                        <span class="modal-search-divider" aria-hidden="true"></span>
+                        <button type="button"
+                                id="modal-dept-toggle"
+                                class="modal-dept-trigger"
+                                aria-expanded="false"
+                                aria-controls="modal-dept-popover">
+                            <span id="modal-dept-trigger-label">Departments</span>
+                            @await Html.PartialAsync("_Icon", ("chevron-down", "icon-xs algo-chevron-svg"))
+                        </button>
+                    </div>
+
+                    <!-- Floating Departments Selector Popover (Hidden until clicked) -->
+                    <div id="modal-dept-popover" class="dept-popover hidden" role="region" aria-label="Select clinic departments">
+                        <div class="dept-popover-head">
+                            <div>
+                                <div class="dept-popover-title">Clinic Departments</div>
+                                <div class="dept-popover-sub">Select one to filter, or pick 2+ for shortest-wait optimization.</div>
+                            </div>
+                            <button type="button" id="modal-dept-clear-all" class="modal-clear-btn hidden">Clear all</button>
+                        </div>
+                        <div id="modal-dept-pills" class="dept-popover-grid"></div>
+                        <div class="dept-popover-foot">
+                            <button type="button" id="modal-dept-done" class="btn-blue-gloss-sm">Done</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Compact Single-Row Filter Strip: Date + Doctor -->
+                <div class="modal-compact-filters">
+                    <div class="glass-select-pill">
+                        @await Html.PartialAsync("_Icon", ("calendar", "icon-xs text-apple-blue shrink-0"))
+                        <select id="modal-day-select" aria-label="Primary visit date" class="pill-select">
+                            @foreach (var d in Model.WeekDays)
+                            {
+                                <option value="@d.Index" selected="@(d.Index == Model.InitialDayIndex)">@d.FullDate</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="glass-select-pill modal-doctor-pill">
+                        @await Html.PartialAsync("_Icon", ("stethoscope", "icon-xs text-apple-blue shrink-0"))
+                        <select id="modal-doctor-select" aria-label="Filter by available doctor" class="pill-select pill-select-doc">
+                            <option value="ALL">All Available Doctors</option>
+                            @foreach (var doc in Model.Doctors)
+                            {
+                                <option value="@doc.Name">Dr. @doc.Name</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Active Selection Order Strip (Only visible when 1+ departments chosen) -->
+                <div id="modal-reorder-sequence" class="modal-reorder-row hidden"></div>
+            </div>
+
+            <div id="modal-feedback-banner" class="alert-blue hidden">
+                <div class="alert-inner">
+                    @await Html.PartialAsync("_Icon", ("check-circle", "icon-sm shrink-0 text-apple-blue"))
+                    <span id="modal-feedback-text"></span>
+                </div>
+                <button type="button" id="modal-feedback-close" class="alert-close-btn">
+                    @await Html.PartialAsync("_Icon", ("x", "icon-sm"))
+                </button>
+            </div>
+
+            <!-- Main 2-Column Workspace (Expands to full width when Algorithm Info tab is active) -->
+            <div class="modal-two-col" id="modal-workspace-grid">
+                <!-- LEFT COLUMN: Slot Available / By Doctor / Optimal Plan / Expanded Algorithm Info -->
+                <div class="modal-col-left">
+                    <div class="modal-col-header">
+                        <div class="modal-col-title-row">
+                            <h3 id="modal-left-heading" class="modal-section-heading">Slot Available</h3>
+                        </div>
+                        <div class="modal-col-header-actions">
+                            <button type="button" id="modal-clear-doctor-badge" class="doctor-clear-pill hidden">
+                                <span id="modal-clear-doctor-name"></span>
+                                @await Html.PartialAsync("_Icon", ("x", "icon-3xs"))
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="modal-left-content"></div>
+                </div>
+
+                <!-- RIGHT COLUMN: Compressed Compact Summary Ribbon & Inline Algorithm Info Drawer -->
+                <div class="modal-col-right" id="modal-col-right">
+                    <div class="algo-card">
+                        <div class="algo-card-top">
+                            <div id="modal-plan-summary" class="algo-plan-summary"></div>
+                        </div>
+
+                        <div class="algo-card-actions">
+                            <button type="button" id="modal-submit-optimal-btn" class="btn-blue-gloss-lg hidden"></button>
+                            <button type="button" id="modal-exit-primary-btn" data-close-schedule-modal class="btn-blue-gloss-lg">Exit</button>
+                            <button type="button" id="modal-explain-jump-btn" class="btn-explain-link" aria-expanded="false" aria-controls="modal-explain-ribbon">
+                                <span class="btn-explain-link-left">
+                                    @await Html.PartialAsync("_Icon", ("info", "icon-xs"))
+                                    <span id="modal-explain-jump-label">Algorithm Info</span>
+                                </span>
+                                @await Html.PartialAsync("_Icon", ("chevron-down", "icon-xs algo-chevron-svg"))
+                            </button>
+                        </div>
+
+                        <div id="modal-explain-drawer" class="algo-explain-drawer" aria-hidden="true">
+                            <div class="algo-explain-drawer-inner">
+                                <div id="modal-explain-ribbon" class="algo-explain-ribbon" aria-live="polite"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Frosted Liquid Glass Confirmation & Conflict Prompt Overlay -->
+    <div id="schedule-confirm-backdrop"
+         class="confirm-prompt-backdrop hidden"
+         role="alertdialog"
+         aria-modal="true"
+         aria-labelledby="schedule-confirm-title">
+        <div class="confirm-prompt-sheet" id="schedule-confirm-sheet">
+            <div class="confirm-prompt-head">
+                <div id="schedule-confirm-badge" class="confirm-prompt-icon is-blue">
+                    @await Html.PartialAsync("_Icon", ("calendar", "icon-sm"))
+                </div>
+                <div class="confirm-prompt-head-text">
+                    <div id="schedule-confirm-eyebrow" class="confirm-prompt-eyebrow">CONFIRM APPOINTMENT</div>
+                    <h3 id="schedule-confirm-title" class="confirm-prompt-title">Are you sure you want to schedule this?</h3>
+                </div>
+                <button type="button" id="schedule-confirm-close" class="modal-close-circle" aria-label="Close confirmation">
+                    @await Html.PartialAsync("_Icon", ("x", "icon-sm"))
+                </button>
+            </div>
+
+            <div id="schedule-confirm-message" class="confirm-prompt-alert hidden"></div>
+            <div id="schedule-confirm-details" class="confirm-prompt-details"></div>
+            <div id="schedule-confirm-conflicts" class="confirm-prompt-conflicts hidden"></div>
+
+            <div id="schedule-confirm-actions" class="confirm-prompt-actions"></div>
+        </div>
+    </div>
+</div>

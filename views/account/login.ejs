@@ -1,0 +1,186 @@
+<% const isAdmin = model.role === 'Admin'; %>
+<div class="auth-page-bg">
+    <div class="ambient-orb auth-orb-top" aria-hidden="true"></div>
+    <div class="ambient-orb auth-orb-bottom" aria-hidden="true"></div>
+
+    <div class="auth-split-grid">
+        <!-- Left Clinical Atmospheric Panel -->
+        <div class="auth-hero-panel <%= isAdmin ? 'is-admin-theme' : 'is-patient-theme' %>" data-auth-hero>
+            <div class="auth-hero-glow-1" aria-hidden="true"></div>
+            <div class="auth-hero-glow-2" aria-hidden="true"></div>
+            <div class="auth-hero-radial" aria-hidden="true"></div>
+
+            <div class="auth-hero-brand">
+                <span class="auth-wordmark">vacan<span class="auth-wordmark-accent">TEE</span></span>
+            </div>
+
+            <div class="auth-hero-content">
+                <div class="auth-hero-copy">
+                    <p class="auth-hero-eyebrow" data-role-patient>PATIENT PORTAL</p>
+                    <p class="auth-hero-eyebrow hidden" data-role-admin>CLINIC ADMIN &amp; DOCTOR CONSOLE</p>
+
+                    <h1 class="auth-hero-h1" data-role-patient>
+                        Your care,<br />all in one place.
+                    </h1>
+                    <h1 class="auth-hero-h1 hidden" data-role-admin>
+                        Orchestrate care,<br />approve schedules.
+                    </h1>
+
+                    <p class="auth-hero-desc" data-role-patient>
+                        Make time for what matters. Keep your visits, appointments, and queue updates together.
+                    </p>
+                    <p class="auth-hero-desc hidden" data-role-admin>
+                        Select your attending physician identity, review schedule change tickets, approve visits, and manage live OPD queues.
+                    </p>
+                </div>
+
+                <div class="auth-hero-glass-card">
+                    <p class="auth-hero-card-label" data-role-patient>A SMOOTHER VISIT STARTS HERE</p>
+                    <p class="auth-hero-card-label hidden" data-role-admin>PHYSICIAN APPROVAL WORKFLOW</p>
+
+                    <p class="auth-hero-card-quote" data-role-patient>
+                        A little less waiting.<br />A little more peace of mind.
+                    </p>
+                    <p class="auth-hero-card-quote hidden" data-role-admin>
+                        Doctor-attributed approvals.<br />Real-time patient notifications.
+                    </p>
+                </div>
+
+                <p class="auth-hero-subcaption" data-role-patient>Your next step to better care is right here.</p>
+                <p class="auth-hero-subcaption hidden" data-role-admin>UP-PGH Outpatient Department · Doctor &amp; Admin Access</p>
+            </div>
+
+            <div class="auth-hero-footer">
+                vacanTEE · <span data-role-patient>Patient workspace</span><span class="hidden" data-role-admin>Admin workspace</span>
+            </div>
+        </div>
+
+        <!-- Right Login Column -->
+        <div class="auth-form-col">
+            <div class="auth-top-bar">
+                <span class="auth-mobile-brand">vacan<span class="text-apple-blue">TEE</span></span>
+                <div class="auth-support-wrap">
+                    <span class="text-muted-sm">Need help?</span>
+                    <button type="button" data-support-trigger class="link-blue-sm">Contact support</button>
+                </div>
+            </div>
+
+            <div class="auth-center-wrap">
+                <div class="apple-glass auth-card">
+                    <!-- Apple Segmented Role Switcher: Patient | Admin -->
+                    <div class="auth-role-tabs">
+                        <button type="button"
+                                class="auth-role-tab <%= !isAdmin ? 'is-active' : '' %>"
+                                data-switch-role="Patient">
+                            <%- include('../shared/icon', { name: 'user', cssClass: 'icon-sm' }) %>
+                            <span>Patient Login</span>
+                        </button>
+                        <button type="button"
+                                class="auth-role-tab <%= isAdmin ? 'is-active' : '' %>"
+                                data-switch-role="Admin">
+                            <%- include('../shared/icon', { name: 'shield-check', cssClass: 'icon-sm' }) %>
+                            <span>Admin Login</span>
+                        </button>
+                    </div>
+
+                    <p class="eyebrow-label" data-role-patient>WELCOME BACK</p>
+                    <p class="eyebrow-label hidden" data-role-admin>DOCTOR &amp; ADMIN ACCESS</p>
+
+                    <h2 class="auth-title" data-role-patient>Log in to your account</h2>
+                    <h2 class="auth-title hidden" data-role-admin>Log in to Admin Console</h2>
+
+                    <p class="auth-subtitle" data-role-patient>Your schedule. Your appointments. Your care.</p>
+                    <p class="auth-subtitle hidden" data-role-admin>Choose the signing-in doctor for approvals and enter admin credentials.</p>
+
+                    <% if (model.errorMessage) { %>
+                        <div class="auth-alert-error">
+                            <p><%= model.errorMessage %></p>
+                            <% if (model.offerCreateAccount && !isAdmin) { %>
+                                <a href="/Account/Register?email=<%= encodeURIComponent(model.email) %>" class="btn-danger-sm">
+                                    <%- include('../shared/icon', { name: 'user-plus', cssClass: 'icon-xs' }) %>
+                                    <span>Create account with this email →</span>
+                                </a>
+                            <% } %>
+                        </div>
+                    <% } %>
+
+                    <div id="auth-info-banner" class="auth-alert-info <%= !model.infoMessage ? 'hidden' : '' %>">
+                        <%- include('../shared/icon', { name: 'help-circle', cssClass: 'icon-sm shrink-0 text-apple-blue' }) %>
+                        <span id="auth-info-text"><%= model.infoMessage || '' %></span>
+                    </div>
+
+                    <form action="/Account/Login" method="post" class="auth-form">
+                        <input type="hidden" name="role" id="auth-role-input" value="<%= model.role %>" />
+
+                        <div id="admin-doctor-group" class="form-group <%= isAdmin ? '' : 'hidden' %>">
+                            <label for="admin-doctor-select" class="form-label">Attending Doctor</label>
+                            <div class="input-icon-wrap">
+                                <span class="input-left-icon"><%- include('../shared/icon', { name: 'stethoscope', cssClass: 'icon-sm text-apple-blue' }) %></span>
+                                <select id="admin-doctor-select" name="selectedDoctor" class="glass-input has-left-icon">
+                                    <% for (const doc of model.doctors) { %>
+                                        <option value="<%= doc.name %>" <%= doc.name === model.selectedDoctor ? 'selected' : '' %>>Dr. <%= doc.name %></option>
+                                    <% } %>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="login-email" class="form-label">Email address</label>
+                            <input id="login-email"
+                                   name="email"
+                                   type="email"
+                                   value="<%= model.email %>"
+                                   placeholder="<%= isAdmin ? 'admin@gmail.com' : 'you@example.com' %>"
+                                   class="glass-input" />
+                        </div>
+
+                        <div class="form-group">
+                            <label for="login-password" class="form-label">Password</label>
+                            <div class="input-password-wrap">
+                                <input id="login-password"
+                                       name="password"
+                                       type="password"
+                                       placeholder="Enter your password"
+                                       class="glass-input has-right-btn" />
+                                <button type="button" data-toggle-password="login-password" class="password-toggle-btn">
+                                    <span data-pw-show>Show</span>
+                                    <span data-pw-hide class="hidden">Hide</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="auth-options-row">
+                            <label class="checkbox-label">
+                                <input type="checkbox" name="rememberMe" value="true" <%= model.rememberMe ? 'checked' : '' %> class="apple-checkbox" />
+                                <span>Remember me</span>
+                            </label>
+                            <button type="button" data-forgot-password data-forgot-url="/Account/ForgotPassword" class="link-blue-sm">Forgot password?</button>
+                        </div>
+
+                        <button type="submit" id="auth-submit-btn" class="btn-primary-pill">
+                            <%= isAdmin ? `Log in as Dr. ${model.selectedDoctor}` : 'Log in' %>
+                        </button>
+                    </form>
+
+                    <div class="auth-divider-footer <%= isAdmin ? 'hidden' : '' %>" data-role-patient>
+                        New to vacanTEE?
+                        <a href="/Account/Register" class="link-blue-sm">Create an account</a>
+                    </div>
+                </div>
+
+                <p class="auth-caption-muted">
+                    <span data-role-patient>Use the email and password registered to your patient account.</span>
+                    <span class="hidden" data-role-admin>Sign in with authorized coordinator email and select your approving doctor.</span>
+                </p>
+            </div>
+
+            <div class="auth-legal-footer">
+                <button type="button" data-privacy-open class="link-muted-sm">Privacy policy</button>
+                <span aria-hidden="true">·</span>
+                <button type="button" data-terms-trigger class="link-muted-sm">Terms of service</button>
+            </div>
+        </div>
+    </div>
+
+    <%- include('../shared/privacyModal', { policy: model.privacyPolicy }) %>
+</div>
