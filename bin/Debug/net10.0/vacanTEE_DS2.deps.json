@@ -1,0 +1,23 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "vacanTEE_DS2/1.0.0": {
+        "runtime": {
+          "vacanTEE_DS2.dll": {}
+        }
+      }
+    }
+  },
+  "libraries": {
+    "vacanTEE_DS2/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

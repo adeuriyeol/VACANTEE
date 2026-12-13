@@ -1,0 +1,28 @@
+@model bool
+@{
+    var floating = Model;
+    var banners = new (string Key, string Css, string Icon, string Role)[]
+    {
+        ("Error", "is-error", "x-circle", "alert"),
+        ("Warning", "is-warning", "alert-circle", "alert"),
+        ("Success", "is-success", "check-circle", "status"),
+    };
+}
+@foreach (var banner in banners)
+{
+    var message = TempData[banner.Key] as string;
+    if (!string.IsNullOrWhiteSpace(message))
+    {
+        <div class="flash-stack@(floating ? " is-floating" : "")" data-flash>
+            <div class="flash-banner @banner.Css" role="@banner.Role">
+                <div class="flash-banner-inner">
+                    @await Html.PartialAsync("_Icon", (banner.Icon, "icon-sm shrink-0"))
+                    <span>@message</span>
+                </div>
+                <button type="button" class="flash-banner-close" aria-label="Dismiss message" onclick="this.closest('[data-flash]').remove()">
+                    @await Html.PartialAsync("_Icon", ("x", "icon-sm"))
+                </button>
+            </div>
+        </div>
+    }
+}

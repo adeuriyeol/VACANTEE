@@ -1,0 +1,155 @@
+@{
+    var shell = ViewData["Shell"] as WorkspaceShellViewModel;
+    var title = (ViewData["Title"] as string) ?? "vacanTEE";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="vacanTEE — UP-PGH Outpatient Appointment & Queue Scheduling Portal" />
+    <title>@title</title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
+    <link rel="stylesheet" href="/css/site.css" />
+    <link rel="stylesheet" href="/css/status.css" />
+</head>
+<body class="vacantee-body">
+@if (shell is not null)
+{
+    <div class="workspace-shell">
+        <div class="ambient-orb ambient-orb-top" aria-hidden="true"></div>
+        <div class="ambient-orb ambient-orb-bottom" aria-hidden="true"></div>
+
+        <!-- Mobile Frosted Header Bar -->
+        <header class="mobile-header">
+            <a href="@(shell.IsAdmin ? "/Admin" : "/Home")" class="brand-wordmark">vacanTEE</a>
+            <div class="mobile-header-actions">
+                @await Html.PartialAsync("_NotificationPanel", shell)
+                <button type="button" class="icon-btn" data-mobile-menu-toggle aria-label="Toggle navigation">
+                    <span class="menu-icon-open">@await Html.PartialAsync("_Icon", ("menu", "icon-md"))</span>
+                    <span class="menu-icon-close hidden">@await Html.PartialAsync("_Icon", ("x", "icon-md"))</span>
+                </button>
+            </div>
+        </header>
+
+        <div class="mobile-backdrop hidden" data-mobile-backdrop></div>
+
+        <!-- Left Frosted Sidebar -->
+        <aside class="workspace-sidebar" data-sidebar>
+            <div>
+                <div class="sidebar-brand-row">
+                    <a href="@(shell.IsAdmin ? "/Admin" : "/Home")" class="brand-wordmark-lg">
+                        vacanTEE
+                    </a>
+                    @if (shell.IsAdmin)
+                    {
+                        <span class="admin-role-pill">ADMIN</span>
+                    }
+                </div>
+
+                <div>
+                    <p class="sidebar-section-label">
+                        @(shell.IsAdmin ? "CLINIC ADMIN" : "WORKSPACE")
+                    </p>
+                    <nav aria-label="Workspace" class="sidebar-nav">
+                        @if (shell.IsAdmin)
+                        {
+                            var adminLinks = new (string Id, string Label, string Icon, string Section, int Badge)[]
+                            {
+                                ("admin-overview", "Overview", "layout-dashboard", "overview", shell.PendingAppointmentCount),
+                                ("admin-tickets", "Tickets", "ticket", "tickets", shell.PendingTicketCount),
+                                ("admin-queue", "Queue Control", "users", "queue", 0),
+                                ("admin-slots", "OPD Slots", "sliders", "slots", 0),
+                            };
+                            foreach (var item in adminLinks)
+                            {
+                                var isActive = shell.ActiveNav == item.Id;
+                                <a href="/Admin?section=@item.Section"
+                                   class="sidebar-link @(isActive ? "is-active" : "")">
+                                    <span class="sidebar-link-inner">
+                                        @await Html.PartialAsync("_Icon", (item.Icon, "icon-sm sidebar-link-icon"))
+                                        <span>@item.Label</span>
+                                    </span>
+                                    @if (item.Badge > 0)
+                                    {
+                                        <span class="sidebar-badge tabular-nums">@item.Badge</span>
+                                    }
+                                </a>
+                            }
+                        }
+                        else
+                        {
+                            var patientLinks = new (string Id, string Label, string Icon, string Href)[]
+                            {
+                                ("home", "Home", "home", "/Home"),
+                                ("schedule", "Schedule", "calendar", "/Schedule"),
+                                ("appointments", "Appointments", "clipboard", "/Appointments"),
+                                ("queue", "Queue", "list-filter", "/Queue"),
+                            };
+                            foreach (var item in patientLinks)
+                            {
+                                var isActive = shell.ActiveNav == item.Id;
+                                <a href="@item.Href"
+                                   class="sidebar-link @(isActive ? "is-active" : "")">
+                                    <span class="sidebar-link-inner">
+                                        @await Html.PartialAsync("_Icon", (item.Icon, "icon-sm sidebar-link-icon"))
+                                        <span>@item.Label</span>
+                                    </span>
+                                </a>
+                            }
+                        }
+                    </nav>
+                </div>
+            </div>
+
+            <div class="sidebar-footer">
+                <div class="sidebar-user">
+                    <div class="avatar-circle">@shell.UserInitials</div>
+                    <div class="sidebar-user-meta">
+                        <div class="sidebar-user-name">
+                            @(shell.IsAdmin ? $"Dr. {shell.ActiveDoctorName}" : shell.CurrentUser.Name)
+                        </div>
+                        <div class="sidebar-user-role">
+                            @(shell.IsAdmin ? "Admin · Approver" : shell.CurrentUser.Role)
+                        </div>
+                    </div>
+                </div>
+
+                <form action="/Account/Logout" method="post">
+                    <button type="submit" title="Log out / Switch role" aria-label="Log out" class="logout-btn">
+                        @await Html.PartialAsync("_Icon", ("log-out", "icon-xs"))
+                    </button>
+                </form>
+            </div>
+        </aside>
+
+        <!-- Main Viewport -->
+        <main class="workspace-main">
+            <div class="workspace-container">
+                <div class="desktop-utility-bar">
+                    @await Html.PartialAsync("_NotificationPanel", shell)
+                </div>
+
+                @await Html.PartialAsync("_FlashMessages", false)
+
+                <div class="page-fade-in">
+                    @RenderBody()
+                </div>
+            </div>
+        </main>
+
+        @await Html.PartialAsync("_ScheduleModal", shell.ScheduleModal)
+    </div>
+}
+else
+{
+    @await Html.PartialAsync("_FlashMessages", true)
+    @RenderBody()
+}
+
+<script src="/js/site.js"></script>
+</body>
+</html>
